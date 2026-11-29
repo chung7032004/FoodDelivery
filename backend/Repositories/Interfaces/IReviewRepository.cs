@@ -1,4 +1,5 @@
 using FoodDelivery.Entities;
+using FoodDelivery.DTOs.Review;
 
 namespace FoodDelivery.Repositories;
 public interface IReviewRepository
@@ -15,6 +16,5 @@ public interface IReviewRepository
     Task<int> MyTotalCountReviewAsync(Guid customerId);
     Task<int> TotalCountReviewAsync();
     Task<int> TotalCountReviewByProductAsync(Guid productId);
-    IQueryable<Review> GetQueryable();
-    Task<List<KeyValuePair<int, int>>> GetStarCountStatisticsAsync(Guid? productId);
+    Task<ReviewReportDto> GetReviewReportAsync(Guid? productId);
 }

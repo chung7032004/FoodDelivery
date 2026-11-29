@@ -31,6 +31,18 @@ public class CategoryRepository : ICategoryRepository
     public async Task<Category?> GetByIdAsync(Guid id)
         => await _context.Categories.FindAsync(id);
 
+    public async Task<Category?> GetApplicableToRestaurantAsync(Guid id, Guid restaurantId)
+        => await _context.Categories.FirstOrDefaultAsync(category =>
+            category.Id == id && (category.RestaurantId == null || category.RestaurantId == restaurantId));
+
+    public async Task<List<Category>> GetApplicableToRestaurantAsync(
+        Guid restaurantId,
+        CancellationToken cancellationToken = default)
+        => await _context.Categories
+            .Where(category => category.RestaurantId == restaurantId || category.RestaurantId == null)
+            .OrderBy(category => category.RestaurantId == restaurantId ? 0 : 1)
+            .ToListAsync(cancellationToken);
+
     public async Task AddAsync(Category category)
         => await _context.Categories.AddAsync(category);
 

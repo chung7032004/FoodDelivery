@@ -8,11 +8,11 @@ public class AccountService : IAccountService
 {
     private readonly IUserRepository _userRepository;
     private readonly IFileService _fileService;
-    private readonly FoodContext _context;
-    public AccountService (IUserRepository userRepository, FoodContext context, IFileService fileService)
+    private readonly IUnitOfWork _unitOfWork;
+    public AccountService (IUserRepository userRepository, IUnitOfWork unitOfWork, IFileService fileService)
     {
         _userRepository = userRepository;
-        _context = context;
+        _unitOfWork = unitOfWork;
         _fileService = fileService;
     }
     public async Task <Result<AccountResponse>> GetAccountAsync(Guid userId)
@@ -71,7 +71,7 @@ public class AccountService : IAccountService
         if(accountRequest.Phone != null && accountRequest.Phone.Length > 0) user.Phone = accountRequest.Phone;
         user.UpdatedAt = DateTime.UtcNow;
         await _userRepository.UpdateAsync(user);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
 
@@ -88,7 +88,7 @@ public class AccountService : IAccountService
         user.UpdatedAt = DateTime.UtcNow;
 
         await _userRepository.UpdateAsync(user);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
 
         return Result<AccountResponse>.Success(new AccountResponse
         {
@@ -110,7 +110,7 @@ public class AccountService : IAccountService
         }
         _fileService.DeleteFile(user.AvatarUrl);
         await _userRepository.DeleteSoftAsync(userId);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
 }

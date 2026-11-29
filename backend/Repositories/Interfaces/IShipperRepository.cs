@@ -22,6 +22,16 @@ namespace FoodDelivery.Repositories.Interfaces
         Task AddUserRoleAsync(UserRole userRole);
         Task<List<OrderDetail>> GetOrdersByShipperAsync(Guid shipperId);
         Task<bool> HasShipperRecordAsync(Guid userId);
+        Task<bool> HasActiveOrderAsync(Guid shipperId, CancellationToken cancellationToken = default);
+        Task<List<Guid>> GetAvailableShipperUserIdsAsync(Guid? excludedCustomerId = null, CancellationToken cancellationToken = default);
+        Task<Guid?> GetUserIdByShipperIdAsync(Guid shipperId, CancellationToken cancellationToken = default);
+        Task<int> ReleaseAssignedOrderAsync(
+            Guid orderId,
+            Guid shipperId,
+            DateTime releasedAt,
+            string reason,
+            CancellationToken cancellationToken = default);
+        Task<Guid?> FindFirstEligibleShipperIdAsync(Guid orderId, CancellationToken cancellationToken = default);
     }
 }
         

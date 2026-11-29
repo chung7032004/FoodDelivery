@@ -104,6 +104,9 @@ builder.Services.AddScoped<IShippingEstimationService, ShippingEstimationService
 
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IRoleRepository, RoleRepository>();
+builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+builder.Services.AddScoped<IUserRoleAccessRepository, UserRoleAccessRepository>();
+builder.Services.AddScoped<IWalletRepository, WalletRepository>();
 builder.Services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
 builder.Services.AddScoped<IAddressRepository,AddressRepository>();
 builder.Services.AddScoped<ICartRepository, CartRepository>();
@@ -147,11 +150,6 @@ builder.Services.AddScoped<IPaymentGateway, VnPayPaymentGateway>();
 builder.Services.AddScoped<IPaymentGatewayResolver, PaymentGatewayResolver>();
 
 builder.Services.AddMemoryCache();
-// Cấu hình Redis Cache
-builder.Services.AddStackExchangeRedisCache(options =>
-{
-    options.Configuration = configuration["Redis:ConnectionString"];
-});
 
 // Đăng ký các dịch vụ liên quan đến Authorization
 builder.Services.AddScoped<IAuthorizationHandler, PermissionHandler>(); // Đăng ký PermissionHandler để xử lý các yêu cầu về quyền

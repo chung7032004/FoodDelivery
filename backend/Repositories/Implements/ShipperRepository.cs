@@ -172,5 +172,83 @@ namespace FoodDelivery.Repositories.Implements
         {
             return await _context.Shippers.AnyAsync(s => s.UserId == userId);
         }
+
+        public Task<bool> HasActiveOrderAsync(Guid shipperId, CancellationToken cancellationToken = default) =>
+            _context.OrderDetails.AnyAsync(detail =>
+                detail.ShipperId == shipperId
+                    && detail.Status != OrderStatus.Completed
+                    && detail.Status != OrderStatus.Cancelled,
+                cancellationToken);
+
+        public async Task<List<Guid>> GetAvailableShipperUserIdsAsync(
+            Guid? excludedCustomerId = null,
+            CancellationToken cancellationToken = default) =>
+            await _context.Shippers
+                .Where(shipper => shipper.Status == ShipperStatus.Approved
+                    && shipper.IsActive
+                    && shipper.IsAvailable
+                    && shipper.User.IsActive
+                    && (!excludedCustomerId.HasValue || shipper.UserId != excludedCustomerId.Value)
+                    && !_context.OrderDetails.Any(activeOrder =>
+                        activeOrder.ShipperId == shipper.Id
+                        && activeOrder.Status != OrderStatus.Completed
+                        && activeOrder.Status != OrderStatus.Cancelled))
+                .Select(shipper => shipper.UserId)
+                .ToListAsync(cancellationToken);
+
+        public Task<Guid?> GetUserIdByShipperIdAsync(
+            Guid shipperId,
+            CancellationToken cancellationToken = default) =>
+            _context.Shippers
+                .Where(shipper => shipper.Id == shipperId)
+                .Select(shipper => (Guid?)shipper.UserId)
+                .FirstOrDefaultAsync(cancellationToken);
+
+        public Task<int> ReleaseAssignedOrderAsync(
+            Guid orderId,
+            Guid shipperId,
+            DateTime releasedAt,
+            string reason,
+            CancellationToken cancellationToken = default) =>
+            _context.OrderDetails
+                .Where(detail => detail.OrderId == orderId
+                    && detail.ShipperId == shipperId
+                    && (detail.Status == OrderStatus.Confirmed
+                        || detail.Status == OrderStatus.Preparing
+                        || detail.Status == OrderStatus.ReadyForPickup)
+                    && detail.DispatchStatus == DispatchStatus.Assigned)
+                .ExecuteUpdateAsync(updates => updates
+                    .SetProperty(detail => detail.ShipperId, (Guid?)null)
+                    .SetProperty(detail => detail.ShipperAssignedAt, (DateTime?)null)
+                    .SetProperty(detail => detail.DispatchStatus, DispatchStatus.Searching)
+                    .SetProperty(detail => detail.DispatchStartedAt, releasedAt)
+                    .SetProperty(detail => detail.ShipperReleaseCount, detail => detail.ShipperReleaseCount + 1)
+                    .SetProperty(detail => detail.LastShipperReleaseReason, reason), cancellationToken);
+
+        public async Task<Guid?> FindFirstEligibleShipperIdAsync(
+            Guid orderId,
+            CancellationToken cancellationToken = default)
+        {
+            var customerId = await _context.Orders
+                .Where(order => order.Id == orderId)
+                .Select(order => (Guid?)order.CustomerId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (customerId is null)
+                return null;
+
+            var busyShipperIds = await _context.OrderDetails
+                .Where(orderDetail => orderDetail.Status == OrderStatus.Shipping
+                    && orderDetail.ShipperId != null)
+                .Select(orderDetail => orderDetail.ShipperId!.Value)
+                .ToListAsync(cancellationToken);
+
+            return await _context.Shippers
+                .Where(shipper => shipper.UserId != customerId.Value
+                    && shipper.IsActive
+                    && shipper.User.IsActive
+                    && !busyShipperIds.Contains(shipper.Id))
+                .Select(shipper => (Guid?)shipper.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
     }
 }

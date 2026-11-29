@@ -11,18 +11,18 @@ namespace FoodDelivery.Service.Implements;
 public class NotificationService : INotificationService
 {
     private readonly INotificationRepository _notificationRepository;
-    private readonly FoodContext _context;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IHubContext<NotificationHub> _notificationHub;
     private readonly ILogger<NotificationService> _logger;
 
     public NotificationService(
         INotificationRepository notificationRepository,
-        FoodContext context,
+        IUnitOfWork unitOfWork,
         IHubContext<NotificationHub> notificationHub,
         ILogger<NotificationService> logger)
     {
         _notificationRepository = notificationRepository;
-        _context = context;
+        _unitOfWork = unitOfWork;
         _notificationHub = notificationHub;
         _logger = logger;
     }
@@ -44,7 +44,7 @@ public class NotificationService : INotificationService
             };
 
             await _notificationRepository.CreateAsync(notification);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
 
             var response = MapToResponse(notification);
             try
@@ -142,7 +142,7 @@ public class NotificationService : INotificationService
 
             notification.IsRead = true;
             await _notificationRepository.UpdateAsync(notification);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
 
             return Result<NotificationResponse>.Success(MapToResponse(notification));
         }
@@ -157,7 +157,7 @@ public class NotificationService : INotificationService
         try
         {
             var count = await _notificationRepository.MarkAllAsReadAsync(userId);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
 
             return Result<int>.Success(count);
         }
@@ -176,7 +176,7 @@ public class NotificationService : INotificationService
                 return Result<bool>.Failure("NOT_FOUND", "Notification not found");
 
             await _notificationRepository.DeleteAsync(notificationId);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
 
             return Result<bool>.Success(true);
         }

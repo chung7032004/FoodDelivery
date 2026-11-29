@@ -15,20 +15,20 @@ public class RestaurantService : IRestaurantService
     private readonly IUserRepository _userRepository;
     private readonly IRoleRepository _roleRepository;
     private readonly INotificationService _notificationService;
-    private readonly FoodContext _context;
+    private readonly IUnitOfWork _unitOfWork;
 
     public RestaurantService(
         IRestaurantRepository restaurantRepository,
         IUserRepository userRepository,
         IRoleRepository roleRepository,
         INotificationService notificationService,
-        FoodContext context)
+        IUnitOfWork unitOfWork)
     {
         _restaurantRepository = restaurantRepository;
         _userRepository = userRepository;
         _roleRepository = roleRepository;
         _notificationService = notificationService;
-        _context = context;
+        _unitOfWork = unitOfWork;
     }
 
     private async Task NotifyAdminsAsync(string restaurantName)
@@ -138,7 +138,7 @@ public class RestaurantService : IRestaurantService
         restaurant.ClosingMessage = null;
         restaurant.UpdatedAt = DateTime.UtcNow;
         await _restaurantRepository.UpdateAsync(restaurant);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
 
@@ -154,7 +154,7 @@ public class RestaurantService : IRestaurantService
         restaurant.ClosingMessage = request.ClosingMessage;
         restaurant.UpdatedAt = DateTime.UtcNow;
         await _restaurantRepository.UpdateAsync(restaurant);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
 
@@ -194,7 +194,7 @@ public class RestaurantService : IRestaurantService
         restaurant.CloseTime = request.CloseTime;
         restaurant.UpdatedAt = DateTime.UtcNow;
         await _restaurantRepository.UpdateAsync(restaurant);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
 
@@ -222,8 +222,8 @@ public class RestaurantService : IRestaurantService
         {
             if (existingRestaurant.ApplicationStatus == RestaurantApplicationStatus.Pending)
             {
-                _context.UserRoles.RemoveRange(user.UserRoles.Where(userRole => userRole.RoleId == RoleIds.RestaurantOwner));
-                await _context.SaveChangesAsync();
+                _userRepository.RemoveUserRoles(user.UserRoles.Where(userRole => userRole.RoleId == RoleIds.RestaurantOwner));
+                await _unitOfWork.SaveChangesAsync();
             }
             return HttpErrors.BadRequest("ALREADY_HAS_RESTAURANT", "Bạn đã có hồ sơ đang chờ hoặc đã được duyệt.");
         }
@@ -243,14 +243,14 @@ public class RestaurantService : IRestaurantService
             existingRestaurant.ReviewedByAdminId = null;
             existingRestaurant.IsOpen = false;
             existingRestaurant.UpdatedAt = DateTime.UtcNow;
-            _context.UserRoles.RemoveRange(user.UserRoles.Where(userRole => userRole.RoleId == RoleIds.RestaurantOwner));
+            _userRepository.RemoveUserRoles(user.UserRoles.Where(userRole => userRole.RoleId == RoleIds.RestaurantOwner));
             await _restaurantRepository.UpdateAsync(existingRestaurant);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             await NotifyAdminsAsync(existingRestaurant.Name);
             return Result.Success();
         }
         
-        await using var transaction = await _context.Database.BeginTransactionAsync();
+        await using var transaction = await _unitOfWork.BeginTransactionAsync();
         try{
             // Tạo restaurant
             var restaurant = new Restaurant
@@ -269,9 +269,9 @@ public class RestaurantService : IRestaurantService
                 CreatedAt       = DateTime.UtcNow,
                 UpdatedAt       = DateTime.UtcNow
             };
-            await _context.Restaurants.AddAsync(restaurant);
-            _context.UserRoles.RemoveRange(user.UserRoles.Where(userRole => userRole.RoleId == RoleIds.RestaurantOwner));
-            await _context.SaveChangesAsync();
+            await _restaurantRepository.AddAsync(restaurant);
+            _userRepository.RemoveUserRoles(user.UserRoles.Where(userRole => userRole.RoleId == RoleIds.RestaurantOwner));
+            await _unitOfWork.SaveChangesAsync();
             await transaction.CommitAsync();
             await NotifyAdminsAsync(restaurant.Name);
             return Result.Success();
@@ -334,7 +334,7 @@ public class RestaurantService : IRestaurantService
         {
             var user = await _userRepository.GetUserByIdWithRoleAsync(restaurant.OwnerId);
             if (user != null)
-                _context.UserRoles.RemoveRange(user.UserRoles.Where(userRole => userRole.RoleId == RoleIds.RestaurantOwner));
+                _userRepository.RemoveUserRoles(user.UserRoles.Where(userRole => userRole.RoleId == RoleIds.RestaurantOwner));
             restaurant.ApplicationStatus = RestaurantApplicationStatus.Rejected;
             restaurant.RejectionReason = request.RejectReason!.Trim();
         }
@@ -343,7 +343,7 @@ public class RestaurantService : IRestaurantService
         restaurant.ReviewedByAdminId = adminId;
         restaurant.UpdatedAt = DateTime.UtcNow;
         await _restaurantRepository.UpdateAsync(restaurant);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         await _notificationService.CreateNotificationAsync(restaurant.OwnerId, new NotificationRequest
         {
             Title = request.IsApproved ? "Hồ sơ nhà hàng đã được duyệt" : "Hồ sơ nhà hàng bị từ chối",

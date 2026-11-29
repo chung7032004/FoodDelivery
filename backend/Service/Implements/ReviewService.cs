@@ -3,7 +3,6 @@ using FoodDelivery.Service.Interfaces;
 using FoodDelivery.DTOs.Review;
 using FoodDelivery.DTOs.Notification;
 using FoodDelivery.Common;
-using Microsoft.EntityFrameworkCore;
 using FoodDelivery.Repositories;
 using FoodDelivery.Repositories.Interfaces;
 
@@ -11,15 +10,15 @@ namespace FoodDelivery.Service.Implements
 {
     public class ReviewService : IReviewService
     {
-        private readonly FoodContext _context;
+        private readonly IUnitOfWork _unitOfWork;
         private readonly IReviewRepository _reviewRepository;
         private readonly INotificationService _notificationService;
         private readonly IUserRepository _userRepository;
 
-        public ReviewService(IReviewRepository reviewRepository, FoodContext context, INotificationService notificationService, IUserRepository userRepository) 
+        public ReviewService(IReviewRepository reviewRepository, IUnitOfWork unitOfWork, INotificationService notificationService, IUserRepository userRepository)
         {
             _reviewRepository = reviewRepository; 
-            _context = context;
+            _unitOfWork = unitOfWork;
             _notificationService = notificationService;
             _userRepository = userRepository;
         }
@@ -45,7 +44,7 @@ namespace FoodDelivery.Service.Implements
                 CreatedAt = DateTime.UtcNow
             };
             await _reviewRepository.AddAsync(review);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
 
             // 📢 Send notification to admin: New review posted
             try
@@ -139,7 +138,7 @@ namespace FoodDelivery.Service.Implements
             review.Comment = request.Comment;
             review.Rating = request.Rating;
             await _reviewRepository.UpdateAsync(review);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return Result.Success();
         }
         public async Task<Result> DeleteReviewAsync(Guid customerId, Guid reviewId)
@@ -150,7 +149,7 @@ namespace FoodDelivery.Service.Implements
             if(review.CustomerId != customerId) 
                 return Result.Failure("FORBIDDEN", "Bạn không có quyền xóa đánh giá này.");
             await _reviewRepository.DeleteAsync(review);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return Result.Success();
         }
         public async Task<Result<PagedResponse<AdminReviewDto>>> GetAllReviewsAsync(int ? rating, bool ? isHidden, int page, int pageSize)
@@ -195,32 +194,12 @@ namespace FoodDelivery.Service.Implements
             }
             review.IsHidden = true;
             await _reviewRepository.UpdateAsync(review);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return Result.Success();
         }
         public async Task<ReviewReportDto> GetReviewReportAsync(Guid? productId)
         {
-            var query = _reviewRepository.GetQueryable();
-            if (productId.HasValue)
-            {
-                query = query.Where(q=>q.ProductId == productId);
-            }
-            var totalReviews = await query.CountAsync();
-            var averageRating = totalReviews > 0 ? await query.AverageAsync(r=>r.Rating) : 0;
-            var hiddenCount = await query.CountAsync(r=>r.IsHidden);
-            var startGroups = await _reviewRepository.GetStarCountStatisticsAsync(productId);
-            var starCounts = new Dictionary<int, int>();
-            for(var i = 1 ; i<=5; i++)
-            {
-                starCounts[i] = startGroups.FirstOrDefault(s=>s.Key == i).Value;
-            }
-            return new ReviewReportDto
-            {
-                TotalReviews = totalReviews,
-                AverageRating = Math.Round(averageRating, 1),
-                StarCounts = starCounts,
-                HiddenReviewsCount = hiddenCount
-            };
+            return await _reviewRepository.GetReviewReportAsync(productId);
         }
         public async Task<Result> DeleteAsync(Guid reviewId)
         {
@@ -230,7 +209,7 @@ namespace FoodDelivery.Service.Implements
                 return Result.Failure("REVIEW_NOT_FOUND","Không tìm thấy đánh giá.");
             }
             await _reviewRepository.DeleteAsync(review);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return Result.Success();
         }
         

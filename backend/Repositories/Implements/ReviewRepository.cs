@@ -1,4 +1,5 @@
 using FoodDelivery.Entities;
+using FoodDelivery.DTOs.Review;
 using Microsoft.EntityFrameworkCore;
 
 namespace FoodDelivery.Repositories.Implementations;
@@ -91,15 +92,30 @@ public class ReviewRepository : IReviewRepository
     {
         return await _context.Reviews.CountAsync();
     }
-    public IQueryable<Review> GetQueryable() => _context.Reviews.AsQueryable();
-    public async Task<List<KeyValuePair<int, int>>> GetStarCountStatisticsAsync(Guid? productId)
+    public async Task<ReviewReportDto> GetReviewReportAsync(Guid? productId)
     {
         var query = _context.Reviews.AsQueryable();
         if (productId.HasValue)
             query = query.Where(r => r.ProductId == productId);
-        return await query
+
+        var totalReviews = await query.CountAsync();
+        var averageRating = totalReviews > 0 ? await query.AverageAsync(r => r.Rating) : 0;
+        var hiddenCount = await query.CountAsync(r => r.IsHidden);
+        var starGroups = await query
             .GroupBy(r=>r.Rating)
             .Select(g=> new KeyValuePair<int, int >(g.Key, g.Count()))
             .ToListAsync();
+        var starCounts = Enumerable.Range(1, 5)
+            .ToDictionary(
+                rating => rating,
+                rating => starGroups.FirstOrDefault(group => group.Key == rating).Value);
+
+        return new ReviewReportDto
+        {
+            TotalReviews = totalReviews,
+            AverageRating = Math.Round(averageRating, 1),
+            StarCounts = starCounts,
+            HiddenReviewsCount = hiddenCount
+        };
     }
 }

@@ -1,6 +1,7 @@
 using FoodDelivery.Common;
 using FoodDelivery.DTOs.Category;
 using FoodDelivery.Entities;
+using FoodDelivery.Repositories.Interfaces;
 using FoodDelivery.Service.Interfaces;
 
 
@@ -10,16 +11,16 @@ namespace FoodDelivery.Service.Implementations
     public class CategoryService : ICategoryService
     {
         private readonly ICategoryRepository _repo;
-        private readonly FoodContext _context;
+        private readonly IUnitOfWork _unitOfWork;
         private readonly IFileService _fileService;
 
         public CategoryService(
             ICategoryRepository repo,
-            FoodContext context,
+            IUnitOfWork unitOfWork,
             IFileService fileService)
         {
             _repo = repo;
-            _context = context;
+            _unitOfWork = unitOfWork;
             _fileService = fileService;
         }
 
@@ -78,7 +79,7 @@ namespace FoodDelivery.Service.Implementations
             };
 
             await _repo.AddAsync(category);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
 
             return Result<CategoryResponseDto>.Success(MapToDto(category));
         }
@@ -115,7 +116,7 @@ namespace FoodDelivery.Service.Implementations
             category.UpdatedAt = DateTime.UtcNow;
 
             _repo.Update(category);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return Result.Success();
         }
 
@@ -125,7 +126,7 @@ namespace FoodDelivery.Service.Implementations
             if (category == null) return HttpErrors.NotFound("CATEGORY_NOT_FOUND", "Không tìm thấy danh mục.");
 
             _repo.Delete(category);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return Result.Success();
         }
 
