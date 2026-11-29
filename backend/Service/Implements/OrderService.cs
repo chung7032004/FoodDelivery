@@ -10,7 +10,6 @@ using FoodDelivery.Service.StateMachine;
 using FoodDelivery.Repositories;
 using FoodDelivery.Constants;
 using FoodDelivery.Service.Interfaces.IShipping;
-using System.Data;
 using FoodDelivery.Service.Interfaces.IPayment;
 
 namespace FoodDelivery.Service.Implementations;
@@ -31,7 +30,7 @@ public class OrderService :IOrderService
     private readonly IPaymentGatewayResolver _paymentGatewayResolver;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IWalletService _walletService;
-    private readonly FoodContext _context;
+    private readonly IUnitOfWork _unitOfWork;
     public OrderService (
         IProductRepository productRepo,
         IOrderRepository orderRepo,  
@@ -48,12 +47,12 @@ public class OrderService :IOrderService
         IPaymentGatewayResolver paymentGatewayResolver,
         IWalletService walletService,
         IHttpContextAccessor httpContextAccessor,
-        FoodContext context)
+        IUnitOfWork unitOfWork)
     {
         _productRepository = productRepo;
         _orderRepository = orderRepo;
         _orderStateMachine = orderStateMachine;
-        _context = context;
+        _unitOfWork = unitOfWork;
         _cartItemRepository = cartItemRepo;
         _addressRepository = addressRepo;
         _restaurantRepository = restaurantRepository;
@@ -70,16 +69,8 @@ public class OrderService :IOrderService
 
     private async Task NotifyRestaurantUsersAsync(Guid restaurantId, NotificationRequest request)
     {
-        var recipientIds = await _context.Restaurants
-            .Where(restaurant => restaurant.Id == restaurantId)
-            .Select(restaurant => restaurant.OwnerId)
-            .ToListAsync();
-        var staffIds = await _context.Staff
-            .Where(staff => staff.IsActive && staff.RestaurantId == restaurantId)
-            .Select(staff => staff.UserId)
-            .ToListAsync();
-
-        foreach (var recipientId in recipientIds.Concat(staffIds).Distinct())
+        var recipientIds = await _restaurantRepository.GetNotificationRecipientIdsAsync(restaurantId);
+        foreach (var recipientId in recipientIds)
             await CreateRequiredNotificationAsync(recipientId, request);
     }
 
@@ -92,18 +83,7 @@ public class OrderService :IOrderService
 
     private async Task NotifyDispatchShippersAsync(Order order)
     {
-        var shipperUserIds = await _context.Shippers
-            .Where(shipper => shipper.Status == ShipperStatus.Approved
-                && shipper.IsActive
-                && shipper.IsAvailable
-                && shipper.User.IsActive
-                && shipper.UserId != order.CustomerId
-                && !_context.OrderDetails.Any(activeOrder =>
-                    activeOrder.ShipperId == shipper.Id
-                    && activeOrder.Status != OrderStatus.Completed
-                    && activeOrder.Status != OrderStatus.Cancelled))
-            .Select(shipper => shipper.UserId)
-            .ToListAsync();
+        var shipperUserIds = await _shipperRepository.GetAvailableShipperUserIdsAsync(order.CustomerId);
 
         foreach (var shipperUserId in shipperUserIds)
         {
@@ -122,10 +102,7 @@ public class OrderService :IOrderService
         if (order.OrderDetail.ShipperId is not Guid shipperId)
             return;
 
-        var shipperUserId = await _context.Shippers
-            .Where(shipper => shipper.Id == shipperId)
-            .Select(shipper => (Guid?)shipper.UserId)
-            .FirstOrDefaultAsync();
+        var shipperUserId = await _shipperRepository.GetUserIdByShipperIdAsync(shipperId);
         if (shipperUserId is not Guid userId)
             throw new InvalidOperationException($"Assigned shipper {shipperId} has no user account.");
 
@@ -216,7 +193,7 @@ public class OrderService :IOrderService
         });
 
         await using var transaction = transactionalSideEffects || next == OrderStatus.Cancelled
-            ? await _context.Database.BeginTransactionAsync()
+            ? await _unitOfWork.BeginTransactionAsync()
             : null;
 
         try
@@ -232,7 +209,7 @@ public class OrderService :IOrderService
                     $"Hoàn tiền đơn hàng {order.OrderCode} đã bị hủy.");
             }
 
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -367,7 +344,7 @@ public class OrderService :IOrderService
         if (result.IsSuccess)
         {
             await _cartItemRepository.DeleteRangeAsync(cartItems);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
         }
         return result;
     }
@@ -497,7 +474,7 @@ public class OrderService :IOrderService
             paymentUrl = await gateway.CreatePaymentUrlAsync(order, _httpContextAccessor.HttpContext);
         }
         await _orderRepository.AddAsync(order);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
 
         try
     {
@@ -514,29 +491,10 @@ public class OrderService :IOrderService
         }
 
         //  Chỉ notify staff của quán đó
-        var staffMembers = await _context.Staff
-            .Include(s => s.User)
-            .Where(s => s.IsActive && s.RestaurantId == restaurantId)
-            .ToListAsync();
-
-        foreach (var staff in staffMembers)
+        var restaurantRecipientIds = await _restaurantRepository.GetNotificationRecipientIdsAsync(restaurantId);
+        foreach (var recipientId in restaurantRecipientIds)
         {
-            await _notificationService.CreateNotificationAsync(staff.UserId, new NotificationRequest
-            {
-                Title = "Đơn hàng mới cần xử lý",
-                Message = $"Khách hàng vừa đặt đơn #{order.OrderCode}. Tổng tiền: {order.TotalAmount:N0} VND",
-                Type = (int)NotificationType.ORDER,
-                Link = "/restaurant/orders"
-            });
-        }
-
-        var restaurantOwnerId = await _context.Restaurants
-            .Where(restaurant => restaurant.Id == restaurantId)
-            .Select(restaurant => restaurant.OwnerId)
-            .FirstOrDefaultAsync();
-        if (restaurantOwnerId != Guid.Empty && !staffMembers.Any(staff => staff.UserId == restaurantOwnerId))
-        {
-            await _notificationService.CreateNotificationAsync(restaurantOwnerId, new NotificationRequest
+            await _notificationService.CreateNotificationAsync(recipientId, new NotificationRequest
             {
                 Title = "Đơn hàng mới cần xử lý",
                 Message = $"Khách hàng vừa đặt đơn #{order.OrderCode}. Tổng tiền: {order.TotalAmount:N0} VND",
@@ -824,47 +782,9 @@ public class OrderService :IOrderService
 
     public async Task<Result<PagedResponse<OrderAdminSummaryResponse>>> GetOrderAdminAsync(OrderFilterModel filter)
     {
-        var query = _orderRepository.GetQueryable();
-        if (filter.Status.HasValue)
-        {
-            query = query.Where(o=>o.OrderDetail.Status == filter.Status.Value);
-        }
-        if (!string.IsNullOrWhiteSpace(filter.SearchCode))
-        {
-            var search = $"%{filter.SearchCode.Trim()}%";
-            query = query.Where(o =>
-            EF.Functions.ILike(o.OrderCode, search) ||
-            EF.Functions.ILike(o.Customer.FullName, search)
-            );
-        }
-        if (filter.FromDate.HasValue)
-        {
-            var fromDateUtc = DateTime.SpecifyKind(filter.FromDate.Value, DateTimeKind.Utc);
-            query = query.Where(o=>o.CreatedAt >= fromDateUtc);
-        }
-        if (filter.ToDate.HasValue)
-        {
-            var toDateUtc = DateTime.SpecifyKind(filter.ToDate.Value, DateTimeKind.Utc)
-                            .AddDays(1).AddTicks(-1);
-            query = query.Where(o=>o.CreatedAt <= toDateUtc);
-        }
-        int totalCount = await query.CountAsync();
         var pageSize = filter.PageSize > 100 ? 100 : filter.PageSize < 1 ? 10 : filter.PageSize;
         var page = filter.Page < 1 ? 1 : filter.Page;
-        var items = await query
-            .OrderByDescending(o=>o.CreatedAt)
-            .Skip((page -1 ) *pageSize)
-            .Take(pageSize)
-            .Select(o=> new OrderAdminSummaryResponse
-            {
-                Id = o.Id,
-                OrderCode = o.OrderCode,
-                CustomerName = o.Customer.FullName,
-                TotalAmount = o.TotalAmount,
-                Status = o.OrderDetail.Status,
-                CreatedAt = o.CreatedAt,
-                PaymentMethod = o.OrderDetail.PaymentMethod
-            }).ToListAsync();
+        var (items, totalCount) = await _orderRepository.GetAdminOrdersAsync(filter, page, pageSize);
         var responseMeta = new PaginationMeta(
             Page: page,
             PageSize: pageSize,
@@ -1357,12 +1277,8 @@ public class OrderService :IOrderService
         long paidAmount,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction = await _context.Database.BeginTransactionAsync(
-            IsolationLevel.ReadCommitted,
-            cancellationToken);
-        var order = await _context.Orders
-            .Include(currentOrder => currentOrder.OrderDetail)
-            .FirstOrDefaultAsync(currentOrder => currentOrder.Id == orderId, cancellationToken);
+        await using var transaction = await _unitOfWork.BeginTransactionAsync(cancellationToken);
+        var order = await _orderRepository.GetOrderForPaymentAsync(orderId, cancellationToken);
         if (order == null)
             return HttpErrors.NotFound("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng.");
 
@@ -1397,18 +1313,14 @@ public class OrderService :IOrderService
 
         try
         {
-            await _context.SaveChangesAsync(cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
             await transaction.RollbackAsync(cancellationToken);
-            var currentStatus = await _context.OrderDetails
-                .AsNoTracking()
-                .Where(detail => detail.OrderId == orderId)
-                .Select(detail => new { detail.PaymentStatus, detail.Status })
-                .SingleOrDefaultAsync(cancellationToken);
-            if (currentStatus?.PaymentStatus is PaymentStatus.Paid or PaymentStatus.Refunded)
+            var (paymentStatus, _) = await _orderRepository.GetPaymentStatusAsync(orderId, cancellationToken);
+            if (paymentStatus is PaymentStatus.Paid or PaymentStatus.Refunded)
                 return Result.Success();
             return HttpErrors.Conflict("ORDER_CHANGED", "Đơn hàng vừa được cập nhật. VNPay sẽ gửi lại thông báo thanh toán.");
         }
@@ -1486,11 +1398,11 @@ public class OrderService :IOrderService
         }
         if (shipper.Status != ShipperStatus.Approved || !shipper.IsActive || !shipper.IsAvailable)
             return HttpErrors.BadRequest("SHIPPER_NOT_AVAILABLE", "Shipper chưa được duyệt, đang tắt hoặc không nhận đơn.");
-        if (!await _context.Users.AnyAsync(user => user.Id == shipperId && user.IsActive))
+        if (!await _userRepository.IsActiveAsync(shipperId))
             return HttpErrors.BadRequest("SHIPPER_NOT_AVAILABLE", "Tài khoản shipper không hoạt động.");
 
         var assignedAt = DateTime.UtcNow;
-        await using var transaction = await _context.Database.BeginTransactionAsync();
+        await using var transaction = await _unitOfWork.BeginTransactionAsync();
         var assigned = await _shipperRepository.TryAssignAvailableOrderAsync(orderId, shipper.Id, assignedAt);
         if (assigned == 0)
             return HttpErrors.BadRequest(
@@ -1509,7 +1421,7 @@ public class OrderService :IOrderService
             ActionBy = OrderActionBy.Admin,
             Note = "Admin đã phân công shipper cho đơn hàng."
         });
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         await CreateRequiredNotificationAsync(shipperId, new NotificationRequest
         {
             Title = "Đơn hàng được phân công",

@@ -9,11 +9,11 @@ namespace FoodDelivery.Service.Implementations;
 public class AddressService : IAddressService
 {
     private readonly IAddressRepository _addressRepository;
-    private readonly FoodContext _context;
-    public AddressService (IAddressRepository addressRepository, FoodContext context)
+    private readonly IUnitOfWork _unitOfWork;
+    public AddressService (IAddressRepository addressRepository, IUnitOfWork unitOfWork)
     {
         _addressRepository = addressRepository;
-        _context = context;
+        _unitOfWork = unitOfWork;
     }
     public async Task <Result<List<AddressResponse>>> GetMyAddresses(Guid userId)
     {
@@ -85,7 +85,7 @@ public class AddressService : IAddressService
             address.IsDefault = true;
         }
         await _addressRepository.AddAsync(address);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         var response = new AddAddressResponse
         {
             Id = address.Id,
@@ -122,12 +122,12 @@ public class AddressService : IAddressService
             {
                 addressDefault.IsDefault = false;
                 await _addressRepository.UpdateAsync(addressDefault);
-                await _context.SaveChangesAsync();
+                await _unitOfWork.SaveChangesAsync();
             }
             address.IsDefault = true;
         }
         await _addressRepository.UpdateAsync(address);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
     public async Task <Result> DeleteAddress (Guid userId, Guid addressId)
@@ -142,7 +142,7 @@ public class AddressService : IAddressService
 
         if (wasDefault)
         {
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             var remainingAddress = await _addressRepository.GetByUserIdAsync(userId);
             var newAddress = remainingAddress.OrderByDescending(r=>r.CreatedAt).FirstOrDefault();
             if(newAddress!= null)
@@ -151,7 +151,7 @@ public class AddressService : IAddressService
                 await _addressRepository.UpdateAsync(newAddress);
             }
         }
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
     public async Task <Result> SetDefault (Guid userId, Guid addressId)
@@ -168,12 +168,12 @@ public class AddressService : IAddressService
             {
                 addressDefault.IsDefault = false;
                 await _addressRepository.UpdateAsync(addressDefault);
-                await _context.SaveChangesAsync();
+                await _unitOfWork.SaveChangesAsync();
             }
             address.IsDefault = true;
         }
         await _addressRepository.UpdateAsync(address);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
 }

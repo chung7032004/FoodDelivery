@@ -50,6 +50,15 @@ namespace FoodDelivery.Repositories.Implementations
                 .Include(p => p.ProductImages)
                 .FirstOrDefaultAsync(p => p.Id == id);
         }
+
+        public async Task<(bool Exists, decimal? CostPrice)> GetCostPriceAsync(Guid id)
+        {
+            var result = await _context.Products
+                .Where(product => product.Id == id)
+                .Select(product => new { product.CostPrice })
+                .FirstOrDefaultAsync();
+            return result is null ? (false, null) : (true, result.CostPrice);
+        }
         public async Task<ProductDetailResponseDto?> GetByIdDetailAsync(Guid id)
         {
              return await _context.Products
@@ -111,6 +120,22 @@ namespace FoodDelivery.Repositories.Implementations
         {
             _context.Products.Remove(product);
             return Task.CompletedTask;
+        }
+
+        public async Task AddRangeAsync(IEnumerable<Product> products)
+        {
+            await _context.Products.AddRangeAsync(products);
+        }
+
+        public async Task<Dictionary<Guid, int>> GetCategoryItemCountsAsync(
+            Guid restaurantId,
+            CancellationToken cancellationToken = default)
+        {
+            return await _context.Products
+                .Where(product => product.RestaurantId == restaurantId)
+                .GroupBy(product => product.CategoryId)
+                .Select(group => new { CategoryId = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(item => item.CategoryId, item => item.Count, cancellationToken);
         }
 
         public async Task<int> CountAsync(Expression<Func<Product, bool>> predicate)

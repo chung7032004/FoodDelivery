@@ -17,20 +17,20 @@ namespace FoodDelivery.Service.Implementations
         private readonly IUserRepository _userRepository;
         private readonly IRoleRepository _roleRepository;
         private readonly IRefreshTokenRepository _refreshTokenRepository;
-        private readonly FoodContext _context;
+        private readonly IUnitOfWork _unitOfWork;
         private readonly string _tokenSecretKey;
         private readonly IEmailService _emailService;
         private readonly IPasswordResetOtpRepository _passwordResetOtpRepository;
         private readonly ILogger<AuthService> _logger;
         public AuthService(IUserRepository userRepository, IRefreshTokenRepository refreshTokenRepository,
-                            IRoleRepository roleRepository,FoodContext context, IConfiguration configuration,
+                            IRoleRepository roleRepository,IUnitOfWork unitOfWork, IConfiguration configuration,
                             IEmailService emailService, IPasswordResetOtpRepository passwordResetOtpRepository,
                             ILogger<AuthService> logger)
         {
             _userRepository = userRepository;
             _refreshTokenRepository = refreshTokenRepository;
             _tokenSecretKey = configuration["TokenSecretKey"] ?? "default_secret_key_2025_food_delivery";
-            _context = context;
+            _unitOfWork = unitOfWork;
             _roleRepository = roleRepository;
             _emailService = emailService;
             _passwordResetOtpRepository = passwordResetOtpRepository;
@@ -76,7 +76,7 @@ namespace FoodDelivery.Service.Implementations
                     RoleId = defaultRole.Id
                 };
                 await _userRepository.AddUserRoleAsync(userRole);
-                await _context.SaveChangesAsync();
+                await _unitOfWork.SaveChangesAsync();
             }
             return Result.Success();
         }
@@ -121,7 +121,7 @@ namespace FoodDelivery.Service.Implementations
             await _userRepository.UpdateLastLoginAsync(user.Id);
             
             await _refreshTokenRepository.AddAsync(refresh);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return Result<LoginResponse>.Success(new LoginResponse
             {
                 AccessToken = accessToken,
@@ -207,7 +207,7 @@ namespace FoodDelivery.Service.Implementations
                 UserId = user.Id,
             };
             await _refreshTokenRepository.AddAsync(newRefreshToken);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return  Result<RefreshTokenResponse>.Success(new RefreshTokenResponse
             {
                 AccessToken = newAccessToken,
@@ -229,7 +229,7 @@ namespace FoodDelivery.Service.Implementations
             refresh.IsRevoked = true;
             refresh.RevokedAt = DateTime.UtcNow;
             await _refreshTokenRepository.UpdateAsync(refresh);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return Result.Success();
         }
         public async Task<Result> ChangePasswordAsync (Guid userId,ChangePasswordRequest changePasswordRequest)
@@ -284,7 +284,7 @@ namespace FoodDelivery.Service.Implementations
                     RetryCount = 0
                 };
                 await _passwordResetOtpRepository.AddAsync(reset);
-                await _context.SaveChangesAsync();
+                await _unitOfWork.SaveChangesAsync();
                 try{
                     await _emailService.SendOtpEmailAsync(request.Email,otp);
                 }
@@ -318,7 +318,7 @@ namespace FoodDelivery.Service.Implementations
                 {
                     //Nếu sai quá nhiều, xóa luôn OTP để bắt người dùng tạo yêu cầu mới
                     await _passwordResetOtpRepository.DeleteAsync(record);
-                    await _context.SaveChangesAsync();
+                    await _unitOfWork.SaveChangesAsync();
                     return HttpErrors.BadRequest("OTP_LOCKED", "Bạn đã nhập sai quá nhiều lần. Vui lòng yêu cầu mã mới.");
                 }
                 if(record.ExpiresAt  < DateTime.UtcNow)
@@ -328,7 +328,7 @@ namespace FoodDelivery.Service.Implementations
                 if(!VerifyPasswordHash(otp, record.OtpHash, record.OtpSalt))
                 {
                     record.RetryCount++;
-                    await _context.SaveChangesAsync();
+                    await _unitOfWork.SaveChangesAsync();
                     return HttpErrors.BadRequest("OTP_INVALID","OTP không đúng.");
                 }
                 var hmac = new HMACSHA512();
@@ -337,7 +337,7 @@ namespace FoodDelivery.Service.Implementations
                 var newPasswordHash = hmac.ComputeHash(Encoding.UTF8.GetBytes(newPassword));
                 await _userRepository.ChangePasswordAsync(record.UserId,newPasswordHash,newPasswordSalt);
                 await _passwordResetOtpRepository.DeleteAsync(record);
-                await _context.SaveChangesAsync();
+                await _unitOfWork.SaveChangesAsync();
                 return Result.Success();
             }
             catch (DbUpdateException ex)

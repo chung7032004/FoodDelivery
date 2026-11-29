@@ -10,13 +10,13 @@ public class CartService : ICartService
     private readonly ICartRepository _cartRepository;
     private readonly ICartItemRepository _cartItemRepository;
     private readonly IProductRepository _productRepository;
-    private readonly FoodContext _context;
+    private readonly IUnitOfWork _unitOfWork;
 
-    public CartService (ICartRepository cartRepository, ICartItemRepository cartItemRepository ,IProductRepository productRepository, FoodContext context)
+    public CartService (ICartRepository cartRepository, ICartItemRepository cartItemRepository ,IProductRepository productRepository, IUnitOfWork unitOfWork)
     {
         _cartRepository = cartRepository;
         _cartItemRepository = cartItemRepository;
-        _context = context;
+        _unitOfWork = unitOfWork;
         _productRepository = productRepository;
     } 
     public async Task<Result<PagedResponse<CartItemDto>>> GetCartAsync (Guid customerId, int page, int pageSize)
@@ -105,7 +105,7 @@ public class CartService : ICartService
             await _cartItemRepository.AddAsync(cartItem);
         }
         
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
     public async Task<Result> UpdateQuantityCartItemAsync(Guid customerId,Guid productId,int quantity)
@@ -140,7 +140,7 @@ public class CartService : ICartService
         cartItem.Quantity = quantity;
         cartItem.UpdatedAt = DateTime.UtcNow;
         await _cartItemRepository.UpdateAsync(cartItem);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
     public async Task<Result> DeleteCartItemAsync(Guid customerId,Guid productId)
@@ -157,7 +157,7 @@ public class CartService : ICartService
             return HttpErrors.NotFound("CART_ITEM_NOT_FOUND","Món ăn không tồn tại trong giỏ hàng");
         }
         await _cartItemRepository.DeleteAsync(cartItem);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
     public async Task<Result> DeleteCartItemRangeAsync(Guid customerId,IEnumerable<Guid> productIds)
@@ -192,7 +192,7 @@ public class CartService : ICartService
             );
         }
         await _cartItemRepository.DeleteRangeAsync(itemsToDelete);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
     public async Task<Result> DeleteCartAsync(Guid customerId)
@@ -212,7 +212,7 @@ public class CartService : ICartService
            return Result.Success(); 
         }
         await _cartItemRepository.DeleteRangeAsync(cartItems);
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         return Result.Success();
     }
 }

@@ -1,29 +1,27 @@
 using FoodDelivery.Common;
 using FoodDelivery.DTOs.Wallet;
 using FoodDelivery.Entities;
+using FoodDelivery.Repositories.Interfaces;
 using FoodDelivery.Service.Interfaces;
-using Microsoft.EntityFrameworkCore;
 
 namespace FoodDelivery.Service.Implements;
 
 public sealed class WalletService : IWalletService
 {
-    private readonly FoodContext _context;
+    private readonly IWalletRepository _walletRepository;
+    private readonly IUnitOfWork _unitOfWork;
 
-    public WalletService(FoodContext context)
+    public WalletService(IWalletRepository walletRepository, IUnitOfWork unitOfWork)
     {
-        _context = context;
+        _walletRepository = walletRepository;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<Result<WalletBalanceResponse>> GetBalanceAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var balance = await _context.Wallets
-            .AsNoTracking()
-            .Where(wallet => wallet.UserId == userId)
-            .Select(wallet => (decimal?)wallet.Balance)
-            .SingleOrDefaultAsync(cancellationToken) ?? 0m;
+        var balance = await _walletRepository.GetBalanceAsync(userId, cancellationToken);
 
         return Result<WalletBalanceResponse>.Success(new WalletBalanceResponse(balance));
     }
@@ -37,32 +35,12 @@ public sealed class WalletService : IWalletService
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
-        var walletId = await _context.Wallets
-            .AsNoTracking()
-            .Where(wallet => wallet.UserId == userId)
-            .Select(wallet => (Guid?)wallet.Id)
-            .SingleOrDefaultAsync(cancellationToken);
-
-        var query = walletId.HasValue
-            ? _context.WalletTransactions.AsNoTracking().Where(transaction => transaction.WalletId == walletId.Value)
-            : _context.WalletTransactions.AsNoTracking().Where(_ => false);
-        var totalCount = await query.CountAsync(cancellationToken);
-        var records = await query
-            .OrderByDescending(transaction => transaction.CreatedAt)
-            .ThenByDescending(transaction => transaction.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(transaction => new
-            {
-                transaction.Id,
-                transaction.Type,
-                transaction.Amount,
-                transaction.BalanceAfter,
-                transaction.OrderId,
-                transaction.Description,
-                transaction.CreatedAt
-            })
-            .ToListAsync(cancellationToken);
+        var walletId = await _walletRepository.GetWalletIdAsync(userId, cancellationToken);
+        var (totalCount, records) = await _walletRepository.GetTransactionsAsync(
+            walletId,
+            page,
+            pageSize,
+            cancellationToken);
         var transactions = records.Select(transaction => new WalletTransactionResponse(
             transaction.Id,
             transaction.Type.ToString(),
@@ -118,27 +96,22 @@ public sealed class WalletService : IWalletService
         if (credit != (type is WalletTransactionType.OrderRefund or WalletTransactionType.TopUp))
             throw new ArgumentException("Transaction type does not match the wallet balance direction.", nameof(type));
 
-        await using var transaction = _context.Database.CurrentTransaction is null
-            ? await _context.Database.BeginTransactionAsync(cancellationToken)
-            : null;
+        await using var transaction = await _unitOfWork.BeginTransactionIfNotExistsAsync(cancellationToken);
 
         if (type == WalletTransactionType.OrderRefund
-            && await _context.WalletTransactions.AnyAsync(
-                entry => entry.OrderId == orderId && entry.Type == type,
-                cancellationToken))
+            && await _walletRepository.HasOrderRefundAsync(orderId!.Value, cancellationToken))
         {
             if (transaction is not null)
                 await transaction.CommitAsync(cancellationToken);
             return;
         }
 
-        var wallet = await _context.Wallets
-            .SingleOrDefaultAsync(entry => entry.UserId == userId, cancellationToken);
+        var wallet = await _walletRepository.GetByUserIdAsync(userId, cancellationToken);
 
         if (wallet is null)
         {
             wallet = new Wallet { UserId = userId, Balance = 0m, RowVersion = 0 };
-            _context.Wallets.Add(wallet);
+            await _walletRepository.AddAsync(wallet, cancellationToken);
         }
 
         if (!credit && wallet.Balance < amount)
@@ -146,7 +119,7 @@ public sealed class WalletService : IWalletService
 
         wallet.Balance = credit ? wallet.Balance + amount : wallet.Balance - amount;
         wallet.RowVersion++;
-        _context.WalletTransactions.Add(new WalletTransaction
+        await _walletRepository.AddTransactionAsync(new WalletTransaction
         {
             Wallet = wallet,
             Type = type,
@@ -155,9 +128,9 @@ public sealed class WalletService : IWalletService
             OrderId = orderId,
             Description = description.Trim(),
             CreatedAt = DateTime.UtcNow
-        });
+        }, cancellationToken);
 
-        await _context.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
         if (transaction is not null)
             await transaction.CommitAsync(cancellationToken);
     }

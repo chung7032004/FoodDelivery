@@ -43,6 +43,30 @@ public class RestaurantRepository : IRestaurantRepository
             .FirstOrDefaultAsync();
     }
 
+    public Task<bool> IsApprovedAsync(Guid restaurantId, CancellationToken cancellationToken = default) =>
+        _context.Restaurants.AnyAsync(
+            restaurant => restaurant.Id == restaurantId
+                && restaurant.ApplicationStatus == RestaurantApplicationStatus.Approved,
+            cancellationToken);
+
+    public async Task<List<Guid>> GetNotificationRecipientIdsAsync(
+        Guid restaurantId,
+        CancellationToken cancellationToken = default)
+    {
+        var ownerIds = await _context.Restaurants
+            .Where(restaurant => restaurant.Id == restaurantId)
+            .Select(restaurant => restaurant.OwnerId)
+            .ToListAsync(cancellationToken);
+        var staffIds = await _context.Staff
+            .Where(staff => staff.IsActive && staff.RestaurantId == restaurantId)
+            .Select(staff => staff.UserId)
+            .ToListAsync(cancellationToken);
+        return ownerIds.Concat(staffIds).Distinct().ToList();
+    }
+
+    public async Task AddAsync(Restaurant restaurant) =>
+        await _context.Restaurants.AddAsync(restaurant);
+
     public async Task<(List<Restaurant> Items, int TotalCount)> GetAllForAdminAsync(int page, int pageSize, RestaurantApplicationStatus? status)
     {
         var query = _context.Restaurants

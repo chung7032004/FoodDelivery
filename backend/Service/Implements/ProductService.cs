@@ -5,7 +5,6 @@ using FoodDelivery.Repositories.Interfaces;
 using FoodDelivery.Service.Interfaces;
 using ClosedXML.Excel;
 using DocumentFormat.OpenXml.Packaging;
-using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 
 namespace FoodDelivery.Service.Implements
@@ -13,17 +12,22 @@ namespace FoodDelivery.Service.Implements
     public class ProductService : IProductService
     {
         private readonly IProductRepository _productRepo;
-        private readonly FoodContext _context;
+        private readonly ICategoryRepository _categoryRepository;
+        private readonly IRestaurantRepository _restaurantRepository;
+        private readonly IUnitOfWork _unitOfWork;
         private readonly IFileService _fileService;
         public ProductService(
             IProductRepository productRepo,
-            FoodContext context,
+            ICategoryRepository categoryRepository,
+            IRestaurantRepository restaurantRepository,
+            IUnitOfWork unitOfWork,
             IFileService fileService)
         {
             _productRepo = productRepo;
-            _context = context;
+            _categoryRepository = categoryRepository;
+            _restaurantRepository = restaurantRepository;
+            _unitOfWork = unitOfWork;
             _fileService = fileService;
-            _context = context;
         }
 
         public async Task<Result<PagedResponse<ProductResponseDto>>> GetALlProductsAsync(Guid? categoryId = null, string? searchQuery = null, int page = 1, int pageSize = 10, Guid? restaurantId = null)
@@ -68,11 +72,8 @@ namespace FoodDelivery.Service.Implements
 
         public async Task<Result<decimal?>> GetProductCostPriceAsync(Guid productId)
         {
-            var costPrice = await _context.Products
-                .Where(product => product.Id == productId)
-                .Select(product => product.CostPrice)
-                .FirstOrDefaultAsync();
-            if (costPrice is null && !await _context.Products.AnyAsync(product => product.Id == productId))
+            var (exists, costPrice) = await _productRepo.GetCostPriceAsync(productId);
+            if (!exists)
                 return HttpErrors.NotFound<decimal?>("PRODUCT_NOT_FOUND", "Sản phẩm không tồn tại.");
             return Result<decimal?>.Success(costPrice);
         }
@@ -89,15 +90,10 @@ namespace FoodDelivery.Service.Implements
             if (request.RestaurantId == Guid.Empty)
                 return HttpErrors.BadRequest<ProductResponseDto>("RESTAURANT_REQUIRED", "Sản phẩm phải thuộc về một nhà hàng.");
 
-            var restaurant = await _context.Restaurants
-                .FirstOrDefaultAsync(r => r.Id == request.RestaurantId
-                    && r.ApplicationStatus == RestaurantApplicationStatus.Approved);
-            if (restaurant == null)
+            if (!await _restaurantRepository.IsApprovedAsync(request.RestaurantId))
                 return HttpErrors.BadRequest<ProductResponseDto>("RESTAURANT_NOT_FOUND", "Nhà hàng không tồn tại hoặc chưa được duyệt.");
 
-            var category = await _context.Categories
-                .FirstOrDefaultAsync(c => c.Id == request.CategoryId
-                    && (c.RestaurantId == null || c.RestaurantId == request.RestaurantId));
+            var category = await _categoryRepository.GetApplicableToRestaurantAsync(request.CategoryId, request.RestaurantId);
             if (category == null)
                 return HttpErrors.BadRequest<ProductResponseDto>("CATEGORY_NOT_FOUND", "Danh mục không tồn tại hoặc không thuộc nhà hàng này.");
 
@@ -121,7 +117,7 @@ namespace FoodDelivery.Service.Implements
 
             var uploadedUrls = new List<string>();
 
-            using var transaction = await _context.Database.BeginTransactionAsync();
+            await using var transaction = await _unitOfWork.BeginTransactionAsync();
             try
             {
                 var files = request.ImageFiles ?? new List<IFormFile>();
@@ -161,7 +157,7 @@ namespace FoodDelivery.Service.Implements
                 }
 
                 await _productRepo.AddAsync(product);
-                await _context.SaveChangesAsync();
+                await _unitOfWork.SaveChangesAsync();
                 await transaction.CommitAsync();
                 return Result<ProductResponseDto>.Success(MapToDto(product));
             }
@@ -193,10 +189,7 @@ namespace FoodDelivery.Service.Implements
             if (!string.Equals(Path.GetExtension(file.FileName), ".xlsx", StringComparison.OrdinalIgnoreCase))
                 return HttpErrors.BadRequest<ProductBulkImportResponseDto>("INVALID_IMPORT_FILE_TYPE", "Chỉ hỗ trợ file Excel định dạng .xlsx.");
 
-            var restaurantExists = await _context.Restaurants.AnyAsync(
-                restaurant => restaurant.Id == restaurantId
-                    && restaurant.ApplicationStatus == RestaurantApplicationStatus.Approved,
-                cancellationToken);
+            var restaurantExists = await _restaurantRepository.IsApprovedAsync(restaurantId, cancellationToken);
             if (!restaurantExists)
                 return HttpErrors.BadRequest<ProductBulkImportResponseDto>("RESTAURANT_NOT_FOUND", "Nhà hàng không tồn tại hoặc chưa được duyệt.");
 
@@ -293,10 +286,7 @@ namespace FoodDelivery.Service.Implements
                 return HttpErrors.BadRequest<ProductBulkImportResponseDto>("INVALID_EXCEL_FILE", "Không thể đọc file Excel. Vui lòng kiểm tra lại định dạng và nội dung file.");
             }
 
-            var categories = await _context.Categories
-                .Where(category => category.RestaurantId == restaurantId || category.RestaurantId == null)
-                .OrderBy(category => category.RestaurantId == restaurantId ? 0 : 1)
-                .ToListAsync(cancellationToken);
+            var categories = await _categoryRepository.GetApplicableToRestaurantAsync(restaurantId, cancellationToken);
             var categoriesByName = categories
                 .GroupBy(category => category.Name.Trim(), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
@@ -315,7 +305,7 @@ namespace FoodDelivery.Service.Implements
                         CreatedAt = DateTime.UtcNow
                     };
                     categoriesByName.Add(row.CategoryName, category);
-                    _context.Categories.Add(category);
+                    await _categoryRepository.AddAsync(category);
                     createdCategoryCount++;
                 }
 
@@ -335,14 +325,10 @@ namespace FoodDelivery.Service.Implements
                 });
             }
 
-            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+            await using var transaction = await _unitOfWork.BeginTransactionAsync(cancellationToken);
             try
             {
-                var categoryCounts = await _context.Products
-                    .Where(product => product.RestaurantId == restaurantId)
-                    .GroupBy(product => product.CategoryId)
-                    .Select(group => new { CategoryId = group.Key, Count = group.Count() })
-                    .ToDictionaryAsync(item => item.CategoryId, item => item.Count, cancellationToken);
+                var categoryCounts = await _productRepo.GetCategoryItemCountsAsync(restaurantId, cancellationToken);
 
                 foreach (var product in importedProducts)
                 {
@@ -351,8 +337,8 @@ namespace FoodDelivery.Service.Implements
                     categoryCounts[product.Category.Id] = count + 1;
                 }
 
-                _context.Products.AddRange(importedProducts);
-                await _context.SaveChangesAsync(cancellationToken);
+                await _productRepo.AddRangeAsync(importedProducts);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }
             catch
@@ -390,10 +376,8 @@ namespace FoodDelivery.Service.Implements
 
             if (dto.CategoryId.HasValue)
             {
-                var categoryExists = await _context.Categories.AnyAsync(category =>
-                    category.Id == dto.CategoryId.Value
-                    && (category.RestaurantId == null || category.RestaurantId == product.RestaurantId));
-                if (!categoryExists) return false;
+                var category = await _categoryRepository.GetApplicableToRestaurantAsync(dto.CategoryId.Value, product.RestaurantId);
+                if (category == null) return false;
                 product.CategoryId = dto.CategoryId.Value;
             }
 
@@ -454,7 +438,7 @@ namespace FoodDelivery.Service.Implements
             }
 
             await _productRepo.UpdateAsync(product);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return true;
         }
 
@@ -467,7 +451,7 @@ namespace FoodDelivery.Service.Implements
             product.UpdatedAt = DateTime.UtcNow;
 
             await _productRepo.UpdateAsync(product);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return true;
         }
 
@@ -480,7 +464,7 @@ namespace FoodDelivery.Service.Implements
             product.UpdatedAt = DateTime.UtcNow;
 
             await _productRepo.UpdateAsync(product);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return true;
         }
 
@@ -490,7 +474,7 @@ namespace FoodDelivery.Service.Implements
             if (product == null) return false;
 
             await _productRepo.DeleteAsync(product);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             return true;
         }
 

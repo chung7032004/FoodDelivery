@@ -51,6 +51,8 @@ namespace FoodDelivery.Repositories.Implementations
             }
             return await _context.Users.AnyAsync(u=>u.Email == email.Trim());
         }
+        public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            _context.Users.AnyAsync(user => user.Id == userId && user.IsActive, cancellationToken);
         public async Task<List<User>> GetUsersByRoleAsync(string roleName)
         {
             return await _context.Users
@@ -97,6 +99,8 @@ namespace FoodDelivery.Repositories.Implementations
         {
             await _context.UserRoles.AddAsync(userRole); 
         }
+        public void RemoveUserRoles(IEnumerable<UserRole> userRoles) =>
+            _context.UserRoles.RemoveRange(userRoles);
         public async Task ChangePasswordAsync(Guid userId, byte[] passwordHash, byte[] passwordSalt)
         {
             var user =await _context.Users.FindAsync(userId);

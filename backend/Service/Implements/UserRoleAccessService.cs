@@ -3,8 +3,8 @@ using FoodDelivery.Constants;
 using FoodDelivery.DTOs.Account;
 using FoodDelivery.DTOs.Notification;
 using FoodDelivery.Entities;
+using FoodDelivery.Repositories.Interfaces;
 using FoodDelivery.Service.Interfaces;
-using Microsoft.EntityFrameworkCore;
 
 namespace FoodDelivery.Service.Implements;
 
@@ -16,12 +16,17 @@ public class UserRoleAccessService : IUserRoleAccessService
         "RestaurantOwner"
     };
 
-    private readonly FoodContext _context;
+    private readonly IUserRoleAccessRepository _repository;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
 
-    public UserRoleAccessService(FoodContext context, INotificationService notificationService)
+    public UserRoleAccessService(
+        IUserRoleAccessRepository repository,
+        IUnitOfWork unitOfWork,
+        INotificationService notificationService)
     {
-        _context = context;
+        _repository = repository;
+        _unitOfWork = unitOfWork;
         _notificationService = notificationService;
     }
 
@@ -33,26 +38,23 @@ public class UserRoleAccessService : IUserRoleAccessService
             return HttpErrors.BadRequest("INVALID_REASON", "Lý do thu hồi quyền phải từ 5 đến 500 ký tự.");
 
         var canonicalRoleName = RestrictableRoles.Single(name => name.Equals(roleName, StringComparison.OrdinalIgnoreCase));
-        var user = await _context.Users
-            .Include(account => account.UserRoles)
-            .FirstOrDefaultAsync(account => account.Id == userId);
+        var user = await _repository.GetUserWithRolesAsync(userId);
         if (user == null)
             return HttpErrors.NotFound("USER_NOT_FOUND", "Không tìm thấy tài khoản.");
         if (user.UserRoles.Any(userRole => userRole.RoleId == RoleIds.Admin))
             return HttpErrors.BadRequest("ADMIN_ROLE_PROTECTED", "Không thể thu hồi quyền của tài khoản quản trị.");
 
-        var role = await _context.Roles.FirstOrDefaultAsync(item => item.Name == canonicalRoleName);
+        var role = await _repository.GetRoleByNameAsync(canonicalRoleName);
         if (role == null)
             return HttpErrors.NotFound("ROLE_NOT_FOUND", "Không tìm thấy vai trò.");
         if (!user.UserRoles.Any(userRole => userRole.RoleId == role.Id))
             return HttpErrors.BadRequest("ROLE_NOT_ASSIGNED", "Tài khoản hiện không có vai trò này.");
-        if (await _context.UserRoleRestrictions.AnyAsync(restriction =>
-            restriction.UserId == userId && restriction.RoleId == role.Id && restriction.IsActive))
+        if (await _repository.HasActiveRestrictionAsync(userId, role.Id))
             return HttpErrors.BadRequest("ROLE_ALREADY_RESTRICTED", "Vai trò này đã bị thu hồi.");
 
         if (role.Name == "Shipper")
         {
-            var shipper = await _context.Shippers.FirstOrDefaultAsync(item => item.UserId == userId);
+            var shipper = await _repository.GetShipperByUserIdAsync(userId);
             if (shipper != null)
             {
                 shipper.IsActive = false;
@@ -62,7 +64,7 @@ public class UserRoleAccessService : IUserRoleAccessService
         }
         else
         {
-            var restaurant = await _context.Restaurants.FirstOrDefaultAsync(item => item.OwnerId == userId);
+            var restaurant = await _repository.GetOwnedRestaurantAsync(userId);
             if (restaurant != null)
             {
                 restaurant.IsOpen = false;
@@ -70,8 +72,8 @@ public class UserRoleAccessService : IUserRoleAccessService
             }
         }
 
-        _context.UserRoles.Remove(user.UserRoles.Single(userRole => userRole.RoleId == role.Id));
-        _context.UserRoleRestrictions.Add(new UserRoleRestriction
+        _repository.RemoveUserRole(user.UserRoles.Single(userRole => userRole.RoleId == role.Id));
+        await _repository.AddRestrictionAsync(new UserRoleRestriction
         {
             UserId = userId,
             RoleId = role.Id,
@@ -80,7 +82,7 @@ public class UserRoleAccessService : IUserRoleAccessService
             RestrictedAt = DateTime.UtcNow,
             IsActive = true
         });
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         await _notificationService.CreateNotificationAsync(userId, new NotificationRequest
         {
             Title = $"Quyền {canonicalRoleName} đã bị thu hồi",
@@ -93,13 +95,7 @@ public class UserRoleAccessService : IUserRoleAccessService
 
     public async Task<Result<List<UserRoleRestrictionResponse>>> GetMyRestrictionsAsync(Guid userId)
     {
-        var restrictions = await _context.UserRoleRestrictions
-            .AsNoTracking()
-            .Include(restriction => restriction.Role)
-            .Include(restriction => restriction.Appeals)
-            .Where(restriction => restriction.UserId == userId && restriction.IsActive)
-            .OrderByDescending(restriction => restriction.RestrictedAt)
-            .ToListAsync();
+        var restrictions = await _repository.GetActiveRestrictionsAsync(userId);
 
         var response = restrictions.Select(restriction =>
         {
@@ -126,32 +122,23 @@ public class UserRoleAccessService : IUserRoleAccessService
             || request.Reason.Trim().Length < 10 || request.Reason.Trim().Length > 1000)
             return HttpErrors.BadRequest("INVALID_APPEAL", "Nội dung khiếu nại phải từ 10 đến 1000 ký tự.");
 
-        var restriction = await _context.UserRoleRestrictions
-            .Include(item => item.Role)
-            .Include(item => item.Appeals)
-            .FirstOrDefaultAsync(item =>
-                item.UserId == userId &&
-                item.IsActive &&
-                item.Role.Name == request.RoleName);
+        var restriction = await _repository.GetActiveRestrictionForAppealAsync(userId, request.RoleName);
         if (restriction == null)
             return HttpErrors.NotFound("ACTIVE_RESTRICTION_NOT_FOUND", "Không tìm thấy quyền đang bị thu hồi để khiếu nại.");
         if (restriction.Appeals.Any(appeal => appeal.Status == RoleAppealStatus.Pending))
             return HttpErrors.BadRequest("APPEAL_ALREADY_PENDING", "Khiếu nại của quyền này đang chờ admin xử lý.");
 
-        _context.UserRoleAppeals.Add(new UserRoleAppeal
+        await _repository.AddAppealAsync(new UserRoleAppeal
         {
             RestrictionId = restriction.Id,
             Reason = request.Reason.Trim(),
             SubmittedAt = DateTime.UtcNow,
             Status = RoleAppealStatus.Pending
         });
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         try
         {
-            var adminUserIds = await _context.Users
-                .Where(account => account.UserRoles.Any(userRole => userRole.Role.Name == "Admin"))
-                .Select(account => account.Id)
-                .ToListAsync();
+            var adminUserIds = await _repository.GetAdminUserIdsAsync();
             foreach (var adminUserId in adminUserIds)
             {
                 await _notificationService.CreateNotificationAsync(adminUserId, new NotificationRequest
@@ -172,25 +159,7 @@ public class UserRoleAccessService : IUserRoleAccessService
 
     public async Task<Result<List<AdminRoleAppealResponse>>> GetPendingAppealsAsync()
     {
-        var appeals = await _context.UserRoleAppeals
-            .AsNoTracking()
-            .Include(appeal => appeal.Restriction)
-            .ThenInclude(restriction => restriction.Role)
-            .Include(appeal => appeal.Restriction.User)
-            .Where(appeal => appeal.Status == RoleAppealStatus.Pending && appeal.Restriction.IsActive)
-            .OrderBy(appeal => appeal.SubmittedAt)
-            .Select(appeal => new AdminRoleAppealResponse
-            {
-                AppealId = appeal.Id,
-                UserId = appeal.Restriction.UserId,
-                UserName = appeal.Restriction.User.FullName,
-                UserEmail = appeal.Restriction.User.Email,
-                RoleName = appeal.Restriction.Role.Name,
-                RestrictionReason = appeal.Restriction.Reason,
-                AppealReason = appeal.Reason,
-                SubmittedAt = appeal.SubmittedAt
-            })
-            .ToListAsync();
+        var appeals = await _repository.GetPendingAppealsAsync();
         return Result<List<AdminRoleAppealResponse>>.Success(appeals);
     }
 
@@ -201,10 +170,7 @@ public class UserRoleAccessService : IUserRoleAccessService
         if (request.Response?.Trim().Length > 500)
             return HttpErrors.BadRequest("REVIEW_RESPONSE_TOO_LONG", "Phản hồi không được vượt quá 500 ký tự.");
 
-        var appeal = await _context.UserRoleAppeals
-            .Include(item => item.Restriction)
-            .ThenInclude(restriction => restriction.Role)
-            .FirstOrDefaultAsync(item => item.Id == appealId);
+        var appeal = await _repository.GetAppealForReviewAsync(appealId);
         if (appeal == null)
             return HttpErrors.NotFound("APPEAL_NOT_FOUND", "Không tìm thấy khiếu nại.");
         if (appeal.Status != RoleAppealStatus.Pending || !appeal.Restriction.IsActive)
@@ -218,10 +184,9 @@ public class UserRoleAccessService : IUserRoleAccessService
         if (request.IsApproved)
         {
             var restriction = appeal.Restriction;
-            if (!await _context.UserRoles.AnyAsync(userRole =>
-                userRole.UserId == restriction.UserId && userRole.RoleId == restriction.RoleId))
+            if (!await _repository.HasUserRoleAsync(restriction.UserId, restriction.RoleId))
             {
-                _context.UserRoles.Add(new UserRole
+                await _repository.AddUserRoleAsync(new UserRole
                 {
                     UserId = restriction.UserId,
                     RoleId = restriction.RoleId
@@ -231,7 +196,7 @@ public class UserRoleAccessService : IUserRoleAccessService
 
             if (restriction.Role.Name == "Shipper")
             {
-                var shipper = await _context.Shippers.FirstOrDefaultAsync(item => item.UserId == restriction.UserId);
+                var shipper = await _repository.GetShipperByUserIdAsync(restriction.UserId);
                 if (shipper != null)
                 {
                     shipper.IsActive = true;
@@ -241,7 +206,7 @@ public class UserRoleAccessService : IUserRoleAccessService
             }
         }
 
-        await _context.SaveChangesAsync();
+        await _unitOfWork.SaveChangesAsync();
         await _notificationService.CreateNotificationAsync(appeal.Restriction.UserId, new NotificationRequest
         {
             Title = request.IsApproved ? "Khiếu nại đã được chấp thuận" : "Khiếu nại đã bị từ chối",

@@ -6,7 +6,6 @@ using FoodDelivery.DTOs.Notification;
 using FoodDelivery.DTOs.Shipper;
 using FoodDelivery.Repositories;
 using FoodDelivery.Constants;
-using Microsoft.EntityFrameworkCore;
 using FoodDelivery.Service.StateMachine;
 
 namespace FoodDelivery.Service.Implements
@@ -20,7 +19,8 @@ namespace FoodDelivery.Service.Implements
         private readonly INotificationService _notificationService;
         private readonly IOrderStateMachine _orderStateMachine;
         private readonly IWalletService _walletService;
-        private readonly FoodContext _context;
+        private readonly IRestaurantRepository _restaurantRepository;
+        private readonly IUnitOfWork _unitOfWork;
 
         public ShipperService(
             IShipperRepository shipperRepository,
@@ -29,7 +29,8 @@ namespace FoodDelivery.Service.Implements
             INotificationService notificationService,
             IOrderStateMachine orderStateMachine,
             IWalletService walletService,
-            FoodContext context)
+            IRestaurantRepository restaurantRepository,
+            IUnitOfWork unitOfWork)
         {
             _shipperRepository = shipperRepository;
             _roleRepository = roleRepository;
@@ -37,7 +38,8 @@ namespace FoodDelivery.Service.Implements
             _notificationService = notificationService;
             _orderStateMachine = orderStateMachine;
             _walletService = walletService;
-            _context = context;
+            _restaurantRepository = restaurantRepository;
+            _unitOfWork = unitOfWork;
         }
 
         private async Task CreateRequiredNotificationAsync(Guid userId, NotificationRequest request)
@@ -72,16 +74,8 @@ namespace FoodDelivery.Service.Implements
 
         private async Task NotifyRestaurantUsersAsync(Guid restaurantId, NotificationRequest request)
         {
-            var ownerIds = await _context.Restaurants
-                .Where(restaurant => restaurant.Id == restaurantId)
-                .Select(restaurant => restaurant.OwnerId)
-                .ToListAsync();
-            var staffIds = await _context.Staff
-                .Where(staff => staff.IsActive && staff.RestaurantId == restaurantId)
-                .Select(staff => staff.UserId)
-                .ToListAsync();
-
-            foreach (var userId in ownerIds.Concat(staffIds).Distinct())
+            var userIds = await _restaurantRepository.GetNotificationRecipientIdsAsync(restaurantId);
+            foreach (var userId in userIds)
                 await CreateRequiredNotificationAsync(userId, request);
         }
         public async Task<Result<PagedResponse<ShipperApplicationDto>>> GetAllShippersAsync(int page, int pageSize)
@@ -164,7 +158,7 @@ namespace FoodDelivery.Service.Implements
                 existing.IsActive = false;
                 existing.IsAvailable = false;
                 existing.UpdatedAt = DateTime.UtcNow;
-                await _context.SaveChangesAsync();
+                await _unitOfWork.SaveChangesAsync();
                 await NotifyAdminsAsync(
                     "Hồ sơ shipper mới",
                     "Người dùng đã gửi lại hồ sơ đăng ký shipper.",
@@ -184,7 +178,7 @@ namespace FoodDelivery.Service.Implements
             };
 
             await _shipperRepository.AddShipperAsync(shipper);
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
 
             var applicant = await _userRepository.GetUserByIdWithRoleAsync(userId);
             await NotifyAdminsAsync(
@@ -255,7 +249,7 @@ namespace FoodDelivery.Service.Implements
             shipper.ReviewedByAdminId = adminId;
             shipper.UpdatedAt         = DateTime.UtcNow;
 
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
             await _notificationService.CreateNotificationAsync(shipper.UserId, new NotificationRequest
             {
                 Title = dto.IsApproved ? "Hồ sơ shipper đã được duyệt" : "Hồ sơ shipper bị từ chối",
@@ -396,12 +390,9 @@ namespace FoodDelivery.Service.Implements
             var shipper = await _shipperRepository.GetShipperByIdAsync(userId);
             if (shipper == null || shipper.Status != ShipperStatus.Approved || !shipper.IsActive || !shipper.IsAvailable)
                 return new List<OrderAdminSummaryResponse>();
-            if (!await _context.Users.AnyAsync(user => user.Id == userId && user.IsActive))
+            if (!await _userRepository.IsActiveAsync(userId))
                 return new List<OrderAdminSummaryResponse>();
-            if (await _context.OrderDetails.AnyAsync(detail =>
-                    detail.ShipperId == shipper.Id
-                    && detail.Status != OrderStatus.Completed
-                    && detail.Status != OrderStatus.Cancelled))
+            if (await _shipperRepository.HasActiveOrderAsync(shipper.Id))
                 return new List<OrderAdminSummaryResponse>();
 
             var availableOrders = await _shipperRepository.GetAvailableOrdersAsync();
@@ -454,7 +445,7 @@ namespace FoodDelivery.Service.Implements
             var shipper = await _shipperRepository.GetShipperByIdAsync(shipperId);
             if (shipper == null || shipper.Status != ShipperStatus.Approved || !shipper.IsActive || !shipper.IsAvailable)
                 return HttpErrors.Forbidden("SHIPPER_NOT_AVAILABLE", "Hồ sơ shipper chưa được duyệt, đang tắt hoặc không nhận đơn.");
-            var userIsActive = await _context.Users.AnyAsync(user => user.Id == shipperId && user.IsActive);
+            var userIsActive = await _userRepository.IsActiveAsync(shipperId);
             if (!userIsActive)
                 return HttpErrors.Forbidden("SHIPPER_NOT_AVAILABLE", "Tài khoản shipper không hoạt động.");
             if (orderDetail.Order?.CustomerId == shipper.UserId)
@@ -462,7 +453,7 @@ namespace FoodDelivery.Service.Implements
                     "SHIPPER_CANNOT_ACCEPT_OWN_ORDER",
                     "Bạn không thể nhận giao đơn hàng do chính mình đặt.");
 
-            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await using var transaction = await _unitOfWork.BeginTransactionAsync();
             var assignedAt = DateTime.UtcNow;
             var claimed = await _shipperRepository.TryAssignAvailableOrderAsync(orderId, shipper.Id, assignedAt);
             if (claimed == 0)
@@ -483,7 +474,7 @@ namespace FoodDelivery.Service.Implements
                 Note = OrderStatusHistory.ShipperAcceptedNote
             });
 
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
 
             if (orderDetail.Order != null)
             {
@@ -523,21 +514,12 @@ namespace FoodDelivery.Service.Implements
                 : reason.Trim();
             var releasedAt = DateTime.UtcNow;
 
-            await using var transaction = await _context.Database.BeginTransactionAsync();
-            var released = await _context.OrderDetails
-                .Where(detail => detail.OrderId == orderId
-                    && detail.ShipperId == shipper.Id
-                    && (detail.Status == OrderStatus.Confirmed
-                        || detail.Status == OrderStatus.Preparing
-                        || detail.Status == OrderStatus.ReadyForPickup)
-                    && detail.DispatchStatus == DispatchStatus.Assigned)
-                .ExecuteUpdateAsync(updates => updates
-                    .SetProperty(detail => detail.ShipperId, (Guid?)null)
-                    .SetProperty(detail => detail.ShipperAssignedAt, (DateTime?)null)
-                    .SetProperty(detail => detail.DispatchStatus, DispatchStatus.Searching)
-                    .SetProperty(detail => detail.DispatchStartedAt, releasedAt)
-                    .SetProperty(detail => detail.ShipperReleaseCount, detail => detail.ShipperReleaseCount + 1)
-                    .SetProperty(detail => detail.LastShipperReleaseReason, cleanReason));
+            await using var transaction = await _unitOfWork.BeginTransactionAsync();
+            var released = await _shipperRepository.ReleaseAssignedOrderAsync(
+                orderId,
+                shipper.Id,
+                releasedAt,
+                cleanReason);
             if (released == 0)
                 return HttpErrors.BadRequest(
                     "ORDER_CANNOT_BE_RELEASED",
@@ -559,7 +541,7 @@ namespace FoodDelivery.Service.Implements
                 ActionBy = OrderActionBy.Shipper,
                 Note = $"Shipper trả đơn để tìm người giao khác. Lý do: {cleanReason}"
             });
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
 
             if (orderDetail.Order != null)
             {
@@ -579,17 +561,7 @@ namespace FoodDelivery.Service.Implements
 
         private async Task NotifyEligibleShippersAsync(Order order)
         {
-            var userIds = await _context.Shippers
-                .Where(shipper => shipper.Status == ShipperStatus.Approved
-                    && shipper.IsActive
-                    && shipper.IsAvailable
-                    && shipper.User.IsActive
-                    && !_context.OrderDetails.Any(activeOrder =>
-                        activeOrder.ShipperId == shipper.Id
-                        && activeOrder.Status != OrderStatus.Completed
-                        && activeOrder.Status != OrderStatus.Cancelled))
-                .Select(shipper => shipper.UserId)
-                .ToListAsync();
+            var userIds = await _shipperRepository.GetAvailableShipperUserIdsAsync();
 
             foreach (var userId in userIds)
             {
@@ -712,7 +684,7 @@ namespace FoodDelivery.Service.Implements
                     orderDetail.Status, OrderAction.DeliveryFailed, ActorRole.Shipper, orderDetail.Order))
                 return false;
 
-            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await using var transaction = await _unitOfWork.BeginTransactionAsync();
             orderDetail.Status = _orderStateMachine.GetNextStatus(
                 orderDetail.Status, OrderAction.DeliveryFailed, ActorRole.Shipper, orderDetail.Order);
             orderDetail.CancelReason = reason;
