@@ -1,5 +1,6 @@
-import { ReactNode, useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { ReactNode, useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
 import {
   Bike,
   ChevronRight,
@@ -13,7 +14,20 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { tokenStore } from '@/services/api';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
+import { ShipperOfferModal } from '@/components/modals/ShipperOfferModal';
+import { trackingService, type ShipperOrderOffer } from '@/services/tracking.service';
+import { appToast, getApiErrorMessage } from '@/utils/toast';
+
+function getHubUrl() {
+  const apiUrl = new URL((import.meta.env.VITE_API_URL || '/api').trim(), window.location.origin);
+  const apiPath = apiUrl.pathname.replace(/\/api\/?$/, '');
+  apiUrl.pathname = `${apiPath}/notificationHub`;
+  apiUrl.search = '';
+  apiUrl.hash = '';
+  return apiUrl.toString();
+}
 
 interface NavGroup {
   title: string;
@@ -39,10 +53,100 @@ const allNavItems = navGroups.flatMap((group) => group.items);
 
 export function ShipperLayout({ children }: { children: ReactNode }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
+  const [activeOffer, setActiveOffer] = useState<ShipperOrderOffer | null>(null);
+  const [offerSubmitting, setOfferSubmitting] = useState(false);
 
   const activeNav = allNavItems.find((item) => item.to === location.pathname);
+
+  const fetchCurrentOffer = useCallback(async () => {
+    try {
+      const res = await trackingService.getCurrentOffer();
+      if (res.isSuccess && res.data && res.data.remainingSeconds > 0) {
+        setActiveOffer(res.data);
+      }
+    } catch {
+      // Ignore silent polling errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void fetchCurrentOffer();
+
+    let disposed = false;
+    const connection = new HubConnectionBuilder()
+      .withUrl(getHubUrl(), {
+        accessTokenFactory: () => tokenStore.get() ?? '',
+      })
+      .withAutomaticReconnect([0, 2000, 5000, 10000])
+      .configureLogging(LogLevel.Error)
+      .build();
+
+    connection.on('OrderOfferReceived', (offer: ShipperOrderOffer) => {
+      if (disposed) return;
+      setActiveOffer(offer);
+    });
+
+    connection.on('OrderOfferExpired', (payload: { orderId?: string; reason?: string }) => {
+      if (disposed) return;
+      setActiveOffer((current) => {
+        if (!current) return null;
+        if (payload?.orderId && current.orderId !== payload.orderId) return current;
+        appToast.warning(payload?.reason ?? 'Lời mời nhận đơn đã hết thời gian 30 giây.');
+        return null;
+      });
+    });
+
+    connection.start().catch(() => undefined);
+
+    return () => {
+      disposed = true;
+      connection.stop().catch(() => undefined);
+    };
+  }, [fetchCurrentOffer, user?.id]);
+
+  const handleAcceptOffer = useCallback(async (orderId: string) => {
+    setOfferSubmitting(true);
+    try {
+      const res = await trackingService.acceptOffer(orderId);
+      if (!res.isSuccess) throw new Error(res.message ?? 'Không thể nhận đơn hàng.');
+      setActiveOffer(null);
+      appToast.success('Đã chấp nhận đơn hàng! Chuyển sang mục Đơn đang giao.');
+      window.dispatchEvent(new CustomEvent('shipper-orders-updated'));
+      if (location.pathname !== '/shipper/assigned') {
+        navigate('/shipper/assigned');
+      }
+    } catch (err) {
+      appToast.error(getApiErrorMessage(err, 'Lời mời nhận đơn đã hết hạn hoặc không còn khả dụng.'));
+      setActiveOffer(null);
+    } finally {
+      setOfferSubmitting(false);
+    }
+  }, [location.pathname, navigate]);
+
+  const handleRejectOffer = useCallback(async (orderId: string, reason?: string) => {
+    setOfferSubmitting(true);
+    try {
+      const res = await trackingService.rejectOffer(orderId, reason);
+      if (!res.isSuccess) throw new Error(res.message ?? 'Không thể từ chối đơn.');
+      setActiveOffer(null);
+      appToast.info('Đã từ chối lời mời. Hệ thống đang chuyển đơn sang tài xế tiếp theo.');
+      window.dispatchEvent(new CustomEvent('shipper-orders-updated'));
+    } catch (err) {
+      appToast.error(getApiErrorMessage(err, 'Không thể từ chối lời mời.'));
+      setActiveOffer(null);
+    } finally {
+      setOfferSubmitting(false);
+    }
+  }, []);
+
+  const handleOfferExpired = useCallback(() => {
+    setActiveOffer(null);
+    appToast.warning('Lời mời nhận đơn đã hết thời gian 30 giây.');
+  }, []);
 
   useEffect(() => {
     setOpen(false);
@@ -209,6 +313,14 @@ export function ShipperLayout({ children }: { children: ReactNode }) {
           <div className="mx-auto max-w-[1380px] p-4 sm:p-6 lg:p-7">{children}</div>
         </main>
       </div>
+
+      <ShipperOfferModal
+        offer={activeOffer}
+        isSubmitting={offerSubmitting}
+        onAccept={(orderId) => void handleAcceptOffer(orderId)}
+        onReject={(orderId, reason) => void handleRejectOffer(orderId, reason)}
+        onExpired={handleOfferExpired}
+      />
     </div>
   );
 }

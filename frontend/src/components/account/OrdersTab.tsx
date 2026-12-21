@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Package, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MapPin, Package, RefreshCw } from "lucide-react";
 import { OrderDeliveryHistoryModal } from "@/components/modals/OrderDeliveryHistoryModal";
+import { OrderLiveTrackingModal } from "@/components/modals/OrderLiveTrackingModal";
 import { OutOfStockProposalModal } from "@/components/modals/OutOfStockProposalModal";
 import { CancelOrderModal } from "@/components/modals/CancelOrderModal";
 import { OrderReviewModal } from "@/components/modals/OrderReviewModal";
@@ -350,7 +351,10 @@ function OrderRow({
 
 function OrderDetailPanel({ detail, onReview }: { detail: OrderDetail; onReview: () => void }) {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isTrackingOpen, setIsTrackingOpen] = useState(false);
   const isCompleted = ["7", "Completed"].includes(String(detail.currentStatus));
+  const canTrackLive = ["3", "4", "5", "6", "Confirmed", "Preparing", "ReadyForPickup", "Shipping"]
+    .includes(String(detail.currentStatus));
   const reviewableItems = detail.items.filter((item) => !item.isRemoved && !item.isReviewed);
 
   return (
@@ -416,8 +420,18 @@ function OrderDetailPanel({ detail, onReview }: { detail: OrderDetail; onReview:
         )}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 font-semibold text-slate-900">
           <span>Tổng cộng</span>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <span>{formatVnd(detail.totalAmount)}</span>
+            {canTrackLive && (
+              <button
+                type="button"
+                onClick={() => setIsTrackingOpen(true)}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700"
+              >
+                <MapPin size={13} />
+                Theo dõi trực tiếp
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsHistoryOpen(true)}
@@ -434,6 +448,12 @@ function OrderDetailPanel({ detail, onReview }: { detail: OrderDetail; onReview:
         onClose={() => setIsHistoryOpen(false)}
         orderCode={detail.orderCode}
         statusHistories={detail.statusHistories ?? []}
+      />
+      <OrderLiveTrackingModal
+        isOpen={isTrackingOpen}
+        orderId={detail.orderId}
+        orderCode={detail.orderCode}
+        onClose={() => setIsTrackingOpen(false)}
       />
     </div>
   );

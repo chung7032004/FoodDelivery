@@ -3,6 +3,7 @@ import { AlertTriangle, Check, ChefHat, ClipboardList, Clock3, PackageCheck, Pho
 import { RestaurantLayout } from './RestaurantLayout';
 import { EmptyState, LoadingState, PageHeader, Panel } from '@/components/admin/AdminUI';
 import { RestaurantOrder, staffService } from '@/services/staff.service';
+import { trackingService } from '@/services/tracking.service';
 import { CancelOrderModal } from '@/components/modals/CancelOrderModal';
 import Input from '@/components/ui/Input';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
@@ -156,6 +157,23 @@ export default function RestaurantOrdersPage() {
     }
   }
 
+  async function handleRetryDispatch(order: RestaurantOrder) {
+    setBusy(order.id);
+    setError('');
+    try {
+      const res = await trackingService.retryDispatch(order.id);
+      if (!res.isSuccess) throw new Error(res.message ?? 'Không thể tìm lại tài xế.');
+      appToast.success(`Đã kích hoạt tìm lại tài xế cho đơn #${order.orderNumber}.`);
+      await loadOrders();
+    } catch (err) {
+      const message = getApiErrorMessage(err, 'Không thể tìm lại tài xế.');
+      setError(message);
+      appToast.error(message);
+    } finally {
+      setBusy('');
+    }
+  }
+
   const visibleStatuses = tab === 'active' ? activeStatuses : completedStatuses;
   const keyword = searchQuery.trim().toLowerCase();
   const visibleOrders = orders.filter((order) => {
@@ -287,6 +305,7 @@ export default function RestaurantOrdersPage() {
               busy={busy === order.id}
               onAction={handleAction}
               onReportOutOfStock={handleOutOfStock}
+              onRetryDispatch={handleRetryDispatch}
               onCancel={() => {
                 setCancelError('');
                 setCancellingOrder(order);
@@ -345,6 +364,7 @@ function OrderCard({
   busy,
   onAction,
   onReportOutOfStock,
+  onRetryDispatch,
   onCancel,
 }: {
   order: RestaurantOrder;
@@ -355,6 +375,7 @@ function OrderCard({
     prepMinutes?: number
   ) => void;
   onReportOutOfStock: (order: RestaurantOrder, removedProductIds: string[], note: string) => void;
+  onRetryDispatch: (order: RestaurantOrder) => void;
   onCancel: () => void;
 }) {
   const [reportOpen, setReportOpen] = useState(false);
@@ -432,6 +453,20 @@ function OrderCard({
                   )}
                 </p>
               </>
+            ) : order.dispatchStatus === 'NoDriverFound' ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-amber-800">
+                  Chưa tìm thấy tài xế sau thời gian chờ.
+                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onRetryDispatch(order)}
+                  className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-amber-700 disabled:opacity-50"
+                >
+                  Tìm lại tài xế
+                </button>
+              </div>
             ) : (
               <p className="text-xs font-medium text-sky-800">
                 {order.status === 3 || order.status === 4

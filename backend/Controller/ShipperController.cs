@@ -1,4 +1,5 @@
 using FoodDelivery.DTOs.Shipper;
+using FoodDelivery.DTOs.Tracking;
 using FoodDelivery.Extensions;
 using FoodDelivery.Service.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -13,10 +14,17 @@ namespace FoodDelivery.Controllers
     public class ShipperController : ControllerBase
     {
         private readonly IShipperService _shipperService;
+        private readonly IOrderTrackingService _trackingService;
+        private readonly IOrderAutomationService _automationService;
 
-        public ShipperController(IShipperService service)
+        public ShipperController(
+            IShipperService service,
+            IOrderTrackingService trackingService,
+            IOrderAutomationService automationService)
         {
             _shipperService = service;
+            _trackingService = trackingService;
+            _automationService = automationService;
         }
 
         [HttpGet("application/me")]
@@ -205,6 +213,47 @@ namespace FoodDelivery.Controllers
             return success
                 ? Ok(new { message = "Cập nhật trạng thái shipper thành công" })
                 : NotFound(new { message = "Không tìm thấy hồ sơ shipper" });
+        }
+
+        [HttpPut("location")]
+        [Authorize(Roles = "Shipper")]
+        public async Task<IActionResult> UpdateLocation(
+            [FromBody] UpdateShipperLocationDto request,
+            CancellationToken cancellationToken)
+        {
+            var result = await _trackingService.UpdateShipperLocationAsync(
+                User.GetUserId(), request, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        [HttpGet("offers/current")]
+        [Authorize(Roles = "Shipper")]
+        public async Task<IActionResult> GetCurrentOffer(CancellationToken cancellationToken)
+        {
+            var result = await _automationService.GetCurrentOfferForShipperAsync(
+                User.GetUserId(), cancellationToken);
+            return result.ToActionResult();
+        }
+
+        [HttpPost("orders/{orderId:guid}/offer/accept")]
+        [Authorize(Roles = "Shipper")]
+        public async Task<IActionResult> AcceptOffer(Guid orderId, CancellationToken cancellationToken)
+        {
+            var result = await _automationService.AcceptOfferAsync(
+                orderId, User.GetUserId(), cancellationToken);
+            return result.ToActionResult();
+        }
+
+        [HttpPost("orders/{orderId:guid}/offer/reject")]
+        [Authorize(Roles = "Shipper")]
+        public async Task<IActionResult> RejectOffer(
+            Guid orderId,
+            [FromBody] RejectOfferRequestDto? request,
+            CancellationToken cancellationToken)
+        {
+            var result = await _automationService.RejectOfferAsync(
+                orderId, User.GetUserId(), request?.Reason, cancellationToken);
+            return result.ToActionResult();
         }
     }
 }

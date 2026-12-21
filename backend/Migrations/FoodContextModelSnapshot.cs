@@ -253,6 +253,12 @@ namespace FoodDelivery.Migrations
                     b.Property<decimal>("ShippingFee")
                         .HasColumnType("numeric");
 
+                    b.Property<double?>("ShippingLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("ShippingLongitude")
+                        .HasColumnType("double precision");
+
                     b.Property<decimal>("Subtotal")
                         .HasColumnType("numeric");
 
@@ -312,6 +318,12 @@ namespace FoodDelivery.Migrations
                     b.Property<string>("LastShipperReleaseReason")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("OfferExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("OfferedToShipperId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uuid");
 
@@ -352,7 +364,44 @@ namespace FoodDelivery.Migrations
 
                     b.HasIndex("ShipperId");
 
+                    b.HasIndex("DispatchStatus", "DispatchStartedAt");
+
+                    b.HasIndex("OfferedToShipperId", "OfferExpiresAt");
+
+                    b.HasIndex("Status", "PaymentMethod", "PaymentStatus");
+
                     b.ToTable("OrderDetails");
+                });
+
+            modelBuilder.Entity("FoodDelivery.Entities.OrderDispatchRejection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsTimeout")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime>("RejectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ShipperId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShipperId");
+
+                    b.HasIndex("OrderId", "ShipperId");
+
+                    b.ToTable("OrderDispatchRejections");
                 });
 
             modelBuilder.Entity("FoodDelivery.Entities.OrderItem", b =>
@@ -2412,6 +2461,12 @@ namespace FoodDelivery.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<double?>("CurrentLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("CurrentLongitude")
+                        .HasColumnType("double precision");
+
                     b.Property<string>("IdentityCard")
                         .IsRequired()
                         .HasColumnType("text");
@@ -2421,6 +2476,9 @@ namespace FoodDelivery.Migrations
 
                     b.Property<bool>("IsAvailable")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("LastLocationUpdatedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("RejectReason")
                         .HasColumnType("text");
@@ -2934,6 +2992,11 @@ namespace FoodDelivery.Migrations
                         .HasForeignKey("CancelledByUserId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("FoodDelivery.Entities.Shipper", "OfferedToShipper")
+                        .WithMany()
+                        .HasForeignKey("OfferedToShipperId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("FoodDelivery.Entities.Order", "Order")
                         .WithOne("OrderDetail")
                         .HasForeignKey("FoodDelivery.Entities.OrderDetail", "OrderId")
@@ -2946,6 +3009,27 @@ namespace FoodDelivery.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("CancelledByUser");
+
+                    b.Navigation("OfferedToShipper");
+
+                    b.Navigation("Order");
+
+                    b.Navigation("Shipper");
+                });
+
+            modelBuilder.Entity("FoodDelivery.Entities.OrderDispatchRejection", b =>
+                {
+                    b.HasOne("FoodDelivery.Entities.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FoodDelivery.Entities.Shipper", "Shipper")
+                        .WithMany()
+                        .HasForeignKey("ShipperId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("Order");
 

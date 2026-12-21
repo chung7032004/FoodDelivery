@@ -14,5 +14,6 @@ export * from './staff';
 export * from './admin';
 export * from './wallet';
 export * from './voucher';
+export * from './tracking';
 export * from './notification';
 export * from './ui';

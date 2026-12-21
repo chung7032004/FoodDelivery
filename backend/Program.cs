@@ -1,4 +1,5 @@
 
+using FoodDelivery.BackgroundServices;
 using FoodDelivery.Common;
 using FoodDelivery.Common.Options;
 using FoodDelivery.Data;
@@ -85,6 +86,7 @@ builder.Services.AddCors(options => {
 });
 
 builder.Services.Configure<ShippingOptions>(builder.Configuration.GetSection(ShippingOptions.SectionName));
+builder.Services.Configure<OrderAutomationOptions>(builder.Configuration.GetSection(OrderAutomationOptions.SectionName));
 // Routing
 builder.Services.AddHttpClient<OpenRouteServiceRoutingService>();
 builder.Services.AddScoped<IRoutingService>(sp =>
@@ -141,6 +143,10 @@ builder.Services.AddScoped<IVoucherService, VoucherService>();
 builder.Services.AddScoped<IRestaurantService,RestaurantService>();
 builder.Services.AddScoped<IShipperService, ShipperService>();
 builder.Services.AddScoped<IShipperRepository, ShipperRepository>();
+builder.Services.AddScoped<IShipperAssignmentStrategy, NearestShipperStrategy>();
+builder.Services.AddScoped<IOrderAutomationService, OrderAutomationService>();
+builder.Services.AddScoped<IOrderTrackingService, OrderTrackingService>();
+builder.Services.AddHostedService<OrderAutomationBackgroundService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IEmailService,EmailService>();
 builder.Services.AddScoped<IUserService, UserService>();

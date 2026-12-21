@@ -21,6 +21,7 @@ namespace FoodDelivery.Service.Implements
         private readonly IWalletService _walletService;
         private readonly IRestaurantRepository _restaurantRepository;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly IOrderAutomationService? _orderAutomationService;
 
         public ShipperService(
             IShipperRepository shipperRepository,
@@ -30,7 +31,8 @@ namespace FoodDelivery.Service.Implements
             IOrderStateMachine orderStateMachine,
             IWalletService walletService,
             IRestaurantRepository restaurantRepository,
-            IUnitOfWork unitOfWork)
+            IUnitOfWork unitOfWork,
+            IOrderAutomationService? orderAutomationService = null)
         {
             _shipperRepository = shipperRepository;
             _roleRepository = roleRepository;
@@ -40,6 +42,7 @@ namespace FoodDelivery.Service.Implements
             _walletService = walletService;
             _restaurantRepository = restaurantRepository;
             _unitOfWork = unitOfWork;
+            _orderAutomationService = orderAutomationService;
         }
 
         private async Task CreateRequiredNotificationAsync(Guid userId, NotificationRequest request)
@@ -395,9 +398,14 @@ namespace FoodDelivery.Service.Implements
             if (await _shipperRepository.HasActiveOrderAsync(shipper.Id))
                 return new List<OrderAdminSummaryResponse>();
 
+            var now = DateTime.UtcNow;
             var availableOrders = await _shipperRepository.GetAvailableOrdersAsync();
             return availableOrders
-                .Where(o => o.Order?.CustomerId != shipper.UserId)
+                .Where(o => o.Order?.CustomerId != shipper.UserId
+                    && (o.OfferedToShipperId == null
+                        || o.OfferedToShipperId == shipper.Id
+                        || o.OfferExpiresAt == null
+                        || o.OfferExpiresAt <= now))
                 .Select(o => new OrderAdminSummaryResponse
                 {
                     Id = o.OrderId,
@@ -539,6 +547,14 @@ namespace FoodDelivery.Service.Implements
             orderDetail.DispatchStartedAt = releasedAt;
             orderDetail.ShipperReleaseCount++;
             orderDetail.LastShipperReleaseReason = cleanReason;
+            await _shipperRepository.AddDispatchRejectionAsync(new OrderDispatchRejection
+            {
+                OrderId = orderId,
+                ShipperId = shipper.Id,
+                Reason = cleanReason,
+                IsTimeout = false,
+                RejectedAt = releasedAt
+            });
             await _shipperRepository.AddStatusHistoryAsync(new OrderStatusHistory
             {
                 OrderId = orderId,
@@ -559,27 +575,23 @@ namespace FoodDelivery.Service.Implements
                     Type = (int)NotificationType.DELIVERY,
                     Link = "/restaurant/orders"
                 });
-                await NotifyEligibleShippersAsync(orderDetail.Order);
             }
 
             await transaction.CommitAsync();
-            return Result.Success();
-        }
 
-        private async Task NotifyEligibleShippersAsync(Order order)
-        {
-            var userIds = await _shipperRepository.GetAvailableShipperUserIdsAsync();
-
-            foreach (var userId in userIds)
+            if (_orderAutomationService is not null)
             {
-                await CreateRequiredNotificationAsync(userId, new NotificationRequest
+                try
                 {
-                    Title = "Có đơn hàng mới cần giao",
-                    Message = $"Đơn #{order.OrderCode} đang cần shipper nhận giao.",
-                    Type = (int)NotificationType.DELIVERY,
-                    Link = "/shipper/orders"
-                });
+                    await _orderAutomationService.TryOfferOrderImmediatelyAsync(orderId);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[Dispatch] Failed to re-offer released order {orderId}: {ex.Message}");
+                }
             }
+
+            return Result.Success();
         }
         
         public async Task<OrderDetailResponse?> GetOrderByIdAsync(Guid orderId)

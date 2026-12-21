@@ -12,6 +12,7 @@ public class OrderDto
     public string? ShipperVehiclePlate { get; set; }
     public decimal TotalAmount { get; set; }
     public int Status { get; set; }
+    public string DispatchStatus { get; set; } = string.Empty;
     public int? PrepMinutes { get; set; }
     public DateTime CreatedAt { get; set; }
     public List<OrderItemDto> Items { get; set; } = new();

@@ -47,6 +47,7 @@ public class StaffRepository : IStaffRepository
                 ShipperVehiclePlate = o.OrderDetail.Shipper == null ? null : o.OrderDetail.Shipper.VehiclePlate,
                 TotalAmount = o.Subtotal,
                 Status = (int)(o.OrderDetail!.Status),
+                DispatchStatus = o.OrderDetail.DispatchStatus.ToString(),
                 PrepMinutes = o.OrderDetail.PrepMinutes,
                 CreatedAt = o.CreatedAt,
                 Items = o.OrderItems!.Select(oi => new OrderItemDto
@@ -91,6 +92,7 @@ public class StaffRepository : IStaffRepository
                 ShipperVehiclePlate = o.OrderDetail.Shipper == null ? null : o.OrderDetail.Shipper.VehiclePlate,
                 TotalAmount = o.Subtotal,
                 Status = (int)(o.OrderDetail!.Status),
+                DispatchStatus = o.OrderDetail.DispatchStatus.ToString(),
                 PrepMinutes = o.OrderDetail.PrepMinutes,
                 CreatedAt = o.CreatedAt,
                 Items = o.OrderItems!.Select(oi => new OrderItemDto
@@ -125,6 +127,7 @@ public class StaffRepository : IStaffRepository
                 ShipperVehiclePlate = o.OrderDetail.Shipper == null ? null : o.OrderDetail.Shipper.VehiclePlate,
                 TotalAmount = o.Subtotal,
                 Status = (int)(o.OrderDetail!.Status),
+                DispatchStatus = o.OrderDetail.DispatchStatus.ToString(),
                 PrepMinutes = o.OrderDetail.PrepMinutes,
                 CreatedAt = o.CreatedAt,
                 Items = o.OrderItems!.Select(oi => new OrderItemDto
@@ -288,6 +291,7 @@ public class StaffRepository : IStaffRepository
                 ShipperVehiclePlate = o.OrderDetail.Shipper == null ? null : o.OrderDetail.Shipper.VehiclePlate,
                 TotalAmount = o.Subtotal,
                 Status = (int)(o.OrderDetail!.Status),
+                DispatchStatus = o.OrderDetail.DispatchStatus.ToString(),
                 PrepMinutes = o.OrderDetail.PrepMinutes,
                 CreatedAt = o.CreatedAt,
                 Items = o.OrderItems!.Select(oi => new OrderItemDto
