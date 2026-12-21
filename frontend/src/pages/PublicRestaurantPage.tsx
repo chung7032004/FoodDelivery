@@ -1,24 +1,26 @@
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, MapPin, Phone, Store, Utensils } from "lucide-react";
-import { Link, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, MapPin, Phone, Star, Store, Utensils } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { Footer } from "@/components/layout/Footer";
 import { HeaderNav } from "@/components/layout/header/HeaderNav";
 import { productService } from "@/services/product.service";
 import { restaurantService } from "@/services/restaurant.service";
-import { getImageUrl } from "@/utils/image";
 import { useState } from "react";
 import { addressService } from "@/services/address.service";
 import { useAuth } from "@/contexts/AuthContext";
 import { RestaurantLocationModal } from "@/components/modals/RestaurantLocationModal";
 import { orderService } from "@/services/order.service";
 import Button from "@/components/ui/Button";
-
-function formatVnd(value: number) {
-  return value.toLocaleString("vi-VN") + "đ";
-}
+import { DishCard } from "@/components/sections/DishCard";
+import { mapProductToDish } from "@/utils/mappers";
+import { cartQueryKey, cartService } from "@/services/cart.service";
+import { appToast } from "@/utils/toast";
+import type { Dish } from "@/types";
 
 export function PublicRestaurantPage() {
   const { restaurantId } = useParams<{ restaurantId: string }>();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const restaurantQuery = useQuery({
     queryKey: ["public-restaurant", restaurantId],
     queryFn: () => restaurantService.getPublicProfile(restaurantId!),
@@ -29,14 +31,25 @@ export function PublicRestaurantPage() {
     queryFn: () => productService.getAll({ restaurantId, page: 1, pageSize: 100 }),
     enabled: Boolean(restaurantId),
   });
-  
-  
-  
 
   const [showRestaurantLocation, setShowRestaurantLocation] = useState(false);
   const { isAuthenticated } = useAuth();
   const restaurant = restaurantQuery.data?.data;
   const products = productsQuery.data?.data?.data ?? [];
+  const addToCartMutation = useMutation({
+    mutationFn: (dish: Dish) => cartService.addItem(dish.id, 1),
+    onSuccess: async (_res, dish) => {
+      await queryClient.invalidateQueries({ queryKey: cartQueryKey });
+      appToast.success(`Đã thêm "${dish.name}" vào giỏ hàng.`);
+    },
+  });
+  const handleAddToCart = (dish: Dish) => {
+    if (!isAuthenticated) {
+      navigate("/login");
+      return;
+    }
+    addToCartMutation.mutate(dish);
+  };
 
   const customerAddressQuery = useQuery({
     queryKey: ["my-addresses"],
@@ -83,6 +96,17 @@ export function PublicRestaurantPage() {
                       <p className={`mt-1 text-sm font-medium ${restaurant.isOpen ? "text-emerald-700" : "text-slate-500"}`}>
                         {restaurant.isOpen ? "Đang mở cửa" : restaurant.closingMessage || "Đang đóng cửa"}
                       </p>
+                      <div className="mt-2 flex items-center gap-1.5 text-sm">
+                        <Star size={16} className="fill-amber-400 text-amber-400" />
+                        {restaurant.reviewCount > 0 ? (
+                          <>
+                            <span className="font-semibold text-slate-800">{restaurant.averageRating.toFixed(1)}</span>
+                            <span className="text-slate-500">({restaurant.reviewCount} đánh giá món)</span>
+                          </>
+                        ) : (
+                          <span className="text-slate-500">Chưa có đánh giá món</span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -125,22 +149,14 @@ export function PublicRestaurantPage() {
                   <p className="mt-3">Nhà hàng chưa có món ăn.</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                   {products.map((product) => (
-                    <Link key={product.id} to={`/product/${product.id}`} className="group overflow-hidden rounded-xl border border-slate-200 bg-white transition hover:-translate-y-0.5 hover:shadow-md">
-                      <div className="aspect-square bg-slate-100">
-                        {product.mainImageUrl ? (
-                          <img src={getImageUrl(product.mainImageUrl)} alt={product.name} className="h-full w-full object-cover transition group-hover:scale-105" />
-                        ) : (
-                          <div className="flex h-full items-center justify-center text-slate-300"><Utensils size={32} /></div>
-                        )}
-                      </div>
-                      <div className="p-3">
-                        <h3 className="line-clamp-2 min-h-10 text-sm font-semibold text-slate-800 group-hover:text-orange-600">{product.name}</h3>
-                        <p className="mt-2 font-semibold text-orange-600">{formatVnd(product.price)}</p>
-                        {!product.isAvailable && <p className="mt-1 text-xs text-slate-500">Tạm hết món</p>}
-                      </div>
-                    </Link>
+                    <DishCard
+                      key={product.id}
+                      dish={mapProductToDish(product)}
+                      onAddToCart={handleAddToCart}
+                      hideRestaurant
+                    />
                   ))}
                 </div>
               )}

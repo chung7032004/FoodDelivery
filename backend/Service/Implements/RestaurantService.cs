@@ -96,6 +96,7 @@ public class RestaurantService : IRestaurantService
         if (restaurant == null || restaurant.ApplicationStatus != RestaurantApplicationStatus.Approved)
             return HttpErrors.NotFound<PublicRestaurantProfileDto>("RESTAURANT_NOT_FOUND", "Không tìm thấy nhà hàng.");
 
+        var (averageRating, reviewCount) = await _restaurantRepository.GetReviewSummaryAsync(restaurantId);
         return Result<PublicRestaurantProfileDto>.Success(new PublicRestaurantProfileDto
         {
             Id = restaurant.Id,
@@ -107,7 +108,9 @@ public class RestaurantService : IRestaurantService
             OpenTime = restaurant.OpenTime,
             CloseTime = restaurant.CloseTime,
             Latitude = restaurant.Latitude,
-            Longitude = restaurant.Longitude
+            Longitude = restaurant.Longitude,
+            AverageRating = averageRating,
+            ReviewCount = reviewCount
         });
     }
 

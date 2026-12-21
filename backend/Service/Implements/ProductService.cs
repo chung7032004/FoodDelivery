@@ -49,7 +49,12 @@ namespace FoodDelivery.Service.Implements
                 CreatedAt = p.CreatedAt,
                 CategoryId = p.Category.Id,
                 CategoryName = p.Category.Name,
-                RestaurantId = p.RestaurantId
+                RestaurantId = p.RestaurantId,
+                RestaurantName = p.Restaurant?.Name ?? string.Empty,
+                ReviewCount = p.Reviews.Count(r => !r.IsHidden),
+                AverageRating = p.Reviews.Any(r => !r.IsHidden)
+                    ? Math.Round(p.Reviews.Where(r => !r.IsHidden).Average(r => (double)r.Rating), 1)
+                    : 0
             }).ToList();
             var responseMeta = new PaginationMeta(
                 Page : page,

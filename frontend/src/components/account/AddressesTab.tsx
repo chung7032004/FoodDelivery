@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AddressMapPicker, AddressOverviewMap } from "@/components/account/AddressMapPicker";
 import Input from "@/components/ui/Input";
 import { MapPin, Pencil, Plus, Star, Trash2, X } from "lucide-react";
-import { toast } from "sonner";
+import { appToast } from "@/utils/toast";
 import { addressService } from "@/services/address.service";
 import type { AddressRequest, CustomerAddress, AddressFormState, Coordinates } from "@/types";
 
@@ -38,7 +38,7 @@ export function AddressesTab() {
     onSuccess: async () => {
       await refreshAddresses();
       closeForm();
-      toast.success("Đã thêm địa chỉ.");
+      appToast.success("Đã thêm địa chỉ.");
     },
   });
   const updateMutation = useMutation({
@@ -46,21 +46,21 @@ export function AddressesTab() {
     onSuccess: async () => {
       await refreshAddresses();
       closeForm();
-      toast.success("Đã cập nhật địa chỉ.");
+      appToast.success("Đã cập nhật địa chỉ.");
     },
   });
   const deleteMutation = useMutation({
     mutationFn: addressService.remove,
     onSuccess: async () => {
       await refreshAddresses();
-      toast.success("Đã xóa địa chỉ.");
+      appToast.success("Đã xóa địa chỉ.");
     },
   });
   const defaultMutation = useMutation({
     mutationFn: addressService.setDefault,
     onSuccess: async () => {
       await refreshAddresses();
-      toast.success("Đã cập nhật địa chỉ mặc định.");
+      appToast.success("Đã cập nhật địa chỉ mặc định.");
     },
   });
 

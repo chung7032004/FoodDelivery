@@ -9,30 +9,20 @@ import { Toaster } from 'sonner';
 import { AuthProvider } from './contexts/AuthContext';
 
 createRoot(document.getElementById('root')!).render(
-    <BrowserRouter>
-      <QueryClientProvider client={queryClient}>
+  <BrowserRouter>
+    <QueryClientProvider client={queryClient}>
       <AuthProvider>
-      <App />
+        <App />
       </AuthProvider>
       <Toaster
-        theme="dark"
         position="top-right"
         offset={16}
+        gap={10}
+        visibleToasts={4}
         toastOptions={{
-          style: {
-            border: '1px solid #475569',
-            background: '#111827',
-            color: '#f8fafc',
-            boxShadow: '0 18px 48px rgba(0, 0, 0, 0.42)',
-          },
-          classNames: {
-            title: 'text-slate-50 font-semibold',
-            description: 'text-slate-300',
-            actionButton: 'bg-orange-700 text-white hover:bg-orange-600',
-            cancelButton: 'bg-slate-700 text-slate-100',
-          },
+          unstyled: true,
         }}
       />
-      </QueryClientProvider>
-    </BrowserRouter>
+    </QueryClientProvider>
+  </BrowserRouter>
 );

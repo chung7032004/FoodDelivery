@@ -3,13 +3,17 @@ import type { LucideIcon } from 'lucide-react';
 export interface Dish {
   id: string;              // BE trả uuid, không phải number
   name: string;
+  description?: string | null;
   price: number;
   mainImageUrl?: string | null;
-  restaurant?: string;     // BE chưa có -> optional
+  restaurant?: string;
+  restaurantId?: string;
   category?: string;
-  distance?: string;       // BE chưa có -> optional
+  distance?: string;
   rating?: number;
   reviewCount?: number;
+  isAvailable?: boolean;
+  isFeatured?: boolean;
   emoji?: string;
   tag?: string;
   tagColor?: string;

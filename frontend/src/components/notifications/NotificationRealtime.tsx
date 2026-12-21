@@ -1,13 +1,12 @@
 import { useEffect } from 'react';
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
-import { toast } from 'sonner';
-import { ArrowUpRight, Bell, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { tokenStore } from '@/services/api';
 import { notificationQueryKey } from '@/services/notification.service';
 import type { NotificationMessage } from '@/types';
+import { appToast } from '@/utils/toast';
 
 function getNotificationHubUrl() {
   const apiUrl = new URL((import.meta.env.VITE_API_URL || '/api').trim(), window.location.origin);
@@ -41,95 +40,10 @@ export function NotificationRealtime() {
     connection.on('ReceiveNotification', (notification: NotificationMessage) => {
       void queryClient.invalidateQueries({ queryKey: notificationQueryKey(user.id) });
       const link = notification.link;
-      toast.custom((toastId) => (
-        <article
-          role="status"
-          style={{
-            width: 'min(400px, calc(100vw - 32px))',
-            overflow: 'hidden',
-            border: '1px solid #475569',
-            borderRadius: 16,
-            background: '#111827',
-            color: '#f8fafc',
-            boxShadow: '0 18px 48px rgba(0, 0, 0, 0.48)',
-          }}
-        >
-          <div style={{ display: 'flex', gap: 12, padding: 16 }}>
-            <span
-              aria-hidden="true"
-              style={{
-                display: 'grid',
-                width: 38,
-                height: 38,
-                flex: '0 0 38px',
-                placeItems: 'center',
-                borderRadius: 12,
-                background: '#9a3412',
-                color: '#fff7ed',
-              }}
-            >
-              <Bell size={19} />
-            </span>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                <h3 style={{ flex: 1, margin: 0, color: '#fff', fontSize: 14, fontWeight: 700, lineHeight: 1.45 }}>
-                  {notification.title}
-                </h3>
-                <button
-                  type="button"
-                  aria-label="Đóng thông báo"
-                  onClick={() => toast.dismiss(toastId)}
-                  style={{
-                    display: 'grid',
-                    width: 26,
-                    height: 26,
-                    flex: '0 0 26px',
-                    placeItems: 'center',
-                    border: 0,
-                    borderRadius: 7,
-                    background: 'transparent',
-                    color: '#cbd5e1',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              <p style={{ margin: '5px 0 0', color: '#cbd5e1', fontSize: 13, lineHeight: 1.55, overflowWrap: 'anywhere' }}>
-                {notification.message}
-              </p>
-              {link && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    toast.dismiss(toastId);
-                    navigate(link);
-                  }}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    marginTop: 10,
-                    padding: '6px 10px',
-                    border: '1px solid #fb923c',
-                    borderRadius: 8,
-                    background: '#c2410c',
-                    color: '#fff',
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Xem thông báo <ArrowUpRight size={14} />
-                </button>
-              )}
-            </div>
-          </div>
-          <div style={{ height: 3, background: '#c2410c' }} />
-        </article>
-      ), {
-        duration: 8000,
-        position: 'top-right',
+      appToast.notification(notification.title, notification.message, {
+        duration: 7500,
+        actionLabel: link ? 'Xem thông báo' : undefined,
+        onAction: link ? () => navigate(link) : undefined,
       });
     });
 

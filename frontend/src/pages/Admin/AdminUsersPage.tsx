@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { CalendarDays, Eye, Lock, Mail, Pencil, Phone, Search, ShieldOff, Trash2, Unlock, X } from 'lucide-react';
+import { CalendarDays, Eye, Lock, Mail, Pencil, Phone, RefreshCw, Search, ShieldOff, Trash2, Unlock, Users, X } from 'lucide-react';
 import { AdminLayout } from './AdminLayout';
 import { AdminModal } from '@/components/admin/AdminModal';
 import { ConfirmationModal } from '@/components/modals/ConfirmationModal';
+import { EmptyState, LoadingState, PageHeader, PaginationBar, Panel } from '@/components/admin/AdminUI';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import { AdminUser, AdminUserDetail, adminService, PagedResult } from '@/services/admin.service';
 import { getImageUrl } from '@/utils/image';
+import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 const money = new Intl.NumberFormat('vi-VN', {
   style: 'currency',
@@ -96,13 +98,17 @@ export default function AdminUsersPage() {
     try {
       if (user.isActive) {
         await adminService.blockUser(user.id);
+        appToast.info(`Đã khóa tài khoản ${user.fullName}.`);
       } else {
         await adminService.unblockUser(user.id);
+        appToast.success(`Đã mở khóa tài khoản ${user.fullName}.`);
       }
       setConfirmingUser(null);
       await loadUsers();
-    } catch {
-      setError('Không thể cập nhật trạng thái tài khoản.');
+    } catch (err) {
+      const message = getApiErrorMessage(err, 'Không thể cập nhật trạng thái tài khoản.');
+      setError(message);
+      appToast.error(message);
     } finally {
       setProcessingId(null);
     }
@@ -115,9 +121,12 @@ export default function AdminUsersPage() {
       await adminService.deleteUser(user.id);
       setDeletingUser(null);
       if (selectedUserId === user.id) setSelectedUserId(null);
+      appToast.success(`Đã xóa tài khoản ${user.fullName}.`);
       await loadUsers();
-    } catch {
-      setError('Không thể xóa tài khoản.');
+    } catch (err) {
+      const message = getApiErrorMessage(err, 'Không thể xóa tài khoản.');
+      setError(message);
+      appToast.error(message);
     } finally {
       setProcessingId(null);
     }
@@ -139,9 +148,12 @@ export default function AdminUsersPage() {
       if (updatedUser) setSelectedUser(updatedUser);
       setAvatarFile(null);
       setIsEditing(false);
+      appToast.success('Đã cập nhật thông tin tài khoản.');
       await loadUsers();
-    } catch {
-      setDetailError('Không thể cập nhật tài khoản. Hãy kiểm tra email, số điện thoại và ảnh đại diện.');
+    } catch (err) {
+      const message = getApiErrorMessage(err, 'Không thể cập nhật tài khoản. Hãy kiểm tra email, số điện thoại và ảnh đại diện.');
+      setDetailError(message);
+      appToast.error(message);
     } finally {
       setIsSaving(false);
     }
@@ -158,9 +170,12 @@ export default function AdminUsersPage() {
       if (updatedUser) setSelectedUser(updatedUser);
       setRestrictingRole(null);
       setRestrictionReason('');
+      appToast.warning(`Đã thu hồi quyền ${restrictingRole} của ${selectedUser.fullName}.`);
       await loadUsers();
-    } catch {
-      setDetailError('Không thể thu hồi quyền. Hãy kiểm tra lý do và thử lại.');
+    } catch (err) {
+      const message = getApiErrorMessage(err, 'Không thể thu hồi quyền. Hãy kiểm tra lý do và thử lại.');
+      setDetailError(message);
+      appToast.error(message);
     } finally {
       setIsRestrictingRole(false);
     }
@@ -168,180 +183,203 @@ export default function AdminUsersPage() {
 
   return (
     <AdminLayout>
-      <PageHeading
-        title="Tài khoản"
-        subtitle="Quản lý người dùng, trạng thái hoạt động và các vai trò được gán."
-      />
-
-      <Toolbar
-        value={search}
-        onChange={(value) => {
-          setSearch(value);
-          setPage(1);
-        }}
-      />
-
-      <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Lọc trạng thái tài khoản">
-        {([
-          ['all', 'Tất cả'],
-          ['active', 'Đang hoạt động'],
-          ['blocked', 'Đã khóa'],
-        ] as const).map(([value, label]) => (
+      <PageHeader
+        eyebrow="Người dùng & Quyền"
+        title="Quản lý Tài khoản"
+        description="Tìm kiếm người dùng, theo dõi chi tiêu, khóa/mở khóa tài khoản và quản lý quyền vai trò."
+        action={
           <button
-            key={value}
             type="button"
-            aria-pressed={statusFilter === value}
-            onClick={() => { setStatusFilter(value); setPage(1); }}
-            className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${statusFilter === value ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-border bg-surface text-muted hover:bg-black/5'}`}
+            onClick={() => void loadUsers()}
+            disabled={loading}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:border-orange-300 hover:text-orange-700 disabled:opacity-50"
           >
-            {label}
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+            Tải lại
           </button>
-        ))}
-        <span className="ml-auto text-sm text-muted">{result?.meta.totalCount ?? 0} tài khoản</span>
-      </div>
-
-      {error && <ErrorMessage text={error} />}
-
-      {/* Bảng danh sách người dùng */}
-      <div className="overflow-x-auto rounded-2xl border border-border bg-surface shadow-sm">
-        <table className="w-full min-w-[860px] text-left text-sm">
-          <thead>
-            <tr className="border-b border-border text-xs uppercase tracking-wider text-muted">
-              <th className="px-5 py-4">Người dùng</th>
-              <th className="px-5 py-4">Liên hệ</th>
-              <th className="px-5 py-4">Vai trò</th>
-              <th className="px-5 py-4">Đơn hàng</th>
-              <th className="px-5 py-4">Đã chi</th>
-              <th className="px-5 py-4">Trạng thái</th>
-              <th className="px-5 py-4 text-right">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={7} className="px-5 py-10 text-center text-muted">
-                  Đang tải dữ liệu...
-                </td>
-              </tr>
-            ) : result?.data?.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-5 py-10 text-center text-muted">
-                  Không tìm thấy tài khoản nào.
-                </td>
-              </tr>
-            ) : (
-              result?.data.map((user) => {
-                const isProcessing = processingId === user.id;
-                return (
-                  <tr
-                    key={user.id}
-                    className="border-b border-border transition-colors last:border-0 hover:bg-orange-500/[.02]"
-                  >
-                    {/* Tên & Email */}
-                    <td className="px-5 py-4">
-                      <div className="flex min-w-0 items-center gap-3">
-                        {user.avatarUrl ? (
-                          <img src={getImageUrl(user.avatarUrl)} alt="" className="h-10 w-10 shrink-0 rounded-full border border-border object-cover" />
-                        ) : (
-                          <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-orange-100 text-sm font-semibold text-orange-700">
-                            {user.fullName.trim().charAt(0).toUpperCase() || '?'}
-                          </span>
-                        )}
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold text-foreground">{user.fullName}</p>
-                          <p className="mt-0.5 truncate text-xs text-muted">{user.email}</p>
-                        </div>
-                      </div>
-                    </td>
-
-                    <td className="px-5 py-4 text-sm text-muted">{user.phone || 'Chưa cập nhật'}</td>
-
-                    {/* Vai trò */}
-                    <td className="px-5 py-4">
-                      <div className="flex flex-wrap gap-1">
-                        {user.roles?.map((role) => (
-                          <span
-                            key={role}
-                            className="rounded-full bg-orange-500/10 px-2.5 py-0.5 text-xs font-semibold text-orange-600"
-                          >
-                            {role}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-
-                    {/* Đơn hàng */}
-                    <td className="px-5 py-4 font-medium text-foreground">
-                      {user.totalOrders}
-                    </td>
-
-                    {/* Đã chi */}
-                    <td className="px-5 py-4 font-semibold text-foreground">
-                      {money.format(user.totalSpent)}
-                    </td>
-
-                    {/* Trạng thái */}
-                    <td className="px-5 py-4">
-                      <span
-                        className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                          user.isActive
-                            ? 'bg-emerald-500/10 text-emerald-600'
-                            : 'bg-red-500/10 text-red-600'
-                        }`}
-                      >
-                        {user.isActive ? 'Đang hoạt động' : 'Đã khóa'}
-                      </span>
-                    </td>
-
-                    {/* Thao tác */}
-                    <td className="px-5 py-4 text-right">
-                      <button
-                        type="button"
-                        disabled={isProcessing}
-                        onClick={() => { setSelectedUserId(user.id); setIsEditing(false); setAvatarFile(null); }}
-                        title="Xem chi tiết tài khoản"
-                        aria-label={`Xem tài khoản ${user.fullName}`}
-                        className="rounded-lg p-2 text-muted transition hover:bg-sky-50 hover:text-sky-700 disabled:opacity-40"
-                      >
-                        <Eye size={17} />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isProcessing}
-                        onClick={() => setConfirmingUser(user)}
-                        title={user.isActive ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
-                        className={`rounded-xl p-2 transition disabled:opacity-40 ${
-                          user.isActive
-                            ? 'text-muted hover:bg-red-50 hover:text-red-500'
-                            : 'text-amber-600 hover:bg-amber-50 hover:text-amber-700'
-                        }`}
-                      >
-                        {user.isActive ? <Lock size={17} /> : <Unlock size={17} />}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isProcessing}
-                        onClick={() => setDeletingUser(user)}
-                        title="Xóa tài khoản"
-                        aria-label={`Xóa tài khoản ${user.fullName}`}
-                        className="rounded-lg p-2 text-muted transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
-                      >
-                        <Trash2 size={17} />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <Pagination
-        page={page}
-        totalPages={result?.meta?.totalPages || 1}
-        onChange={setPage}
+        }
       />
+
+      {error && (
+        <div role="alert" className="mb-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <Panel>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/50 p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <Input
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Tìm theo tên, email, số điện thoại..."
+              leftIcon={<Search size={16} />}
+              size="sm"
+              containerClassName="w-full sm:w-72"
+              fullWidth
+            />
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lọc trạng thái tài khoản">
+              {([
+                ['all', 'Tất cả'],
+                ['active', 'Đang hoạt động'],
+                ['blocked', 'Đã khóa'],
+              ] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={statusFilter === value}
+                  onClick={() => {
+                    setStatusFilter(value);
+                    setPage(1);
+                  }}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                    statusFilter === value
+                      ? 'border-orange-500 bg-orange-500 text-white shadow-xs'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-orange-300'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <span className="text-xs font-semibold text-slate-500">
+            {result?.meta.totalCount ?? 0} tài khoản
+          </span>
+        </div>
+
+        {loading ? (
+          <LoadingState message="Đang tải danh sách tài khoản..." />
+        ) : !result?.data?.length ? (
+          <EmptyState
+            icon={Users}
+            title="Không tìm thấy tài khoản nào"
+            description="Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc trạng thái."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[880px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="px-5 py-3.5">Người dùng</th>
+                  <th className="px-5 py-3.5">Liên hệ</th>
+                  <th className="px-5 py-3.5">Vai trò</th>
+                  <th className="px-5 py-3.5">Đơn hàng</th>
+                  <th className="px-5 py-3.5">Đã chi</th>
+                  <th className="px-5 py-3.5">Trạng thái</th>
+                  <th className="px-5 py-3.5 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {result.data.map((user) => {
+                  const isProcessing = processingId === user.id;
+                  return (
+                    <tr key={user.id} className="transition-colors hover:bg-orange-50/30">
+                      <td className="px-5 py-3.5">
+                        <div className="flex min-w-0 items-center gap-3">
+                          {user.avatarUrl ? (
+                            <img src={getImageUrl(user.avatarUrl)} alt="" className="h-10 w-10 shrink-0 rounded-xl border border-slate-200 object-cover" />
+                          ) : (
+                            <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-sm font-bold text-orange-700">
+                              {user.fullName.trim().charAt(0).toUpperCase() || '?'}
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-slate-900">{user.fullName}</p>
+                            <p className="mt-0.5 truncate text-xs text-slate-500">{user.email}</p>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="px-5 py-3.5 text-xs text-slate-600">{user.phone || 'Chưa cập nhật'}</td>
+
+                      <td className="px-5 py-3.5">
+                        <div className="flex flex-wrap gap-1">
+                          {user.roles?.map((role) => (
+                            <span
+                              key={role}
+                              className="rounded-full bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-700 ring-1 ring-orange-200/70"
+                            >
+                              {role}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+
+                      <td className="px-5 py-3.5 font-semibold tabular-nums text-slate-800">{user.totalOrders}</td>
+
+                      <td className="px-5 py-3.5 font-bold tabular-nums text-slate-900">
+                        {money.format(user.totalSpent)}
+                      </td>
+
+                      <td className="px-5 py-3.5">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
+                            user.isActive
+                              ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70'
+                              : 'bg-red-50 text-red-700 ring-1 ring-red-200/70'
+                          }`}
+                        >
+                          {user.isActive ? 'Hoạt động' : 'Đã khóa'}
+                        </span>
+                      </td>
+
+                      <td className="px-5 py-3.5 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isProcessing}
+                            onClick={() => { setSelectedUserId(user.id); setIsEditing(false); setAvatarFile(null); }}
+                            title="Xem chi tiết tài khoản"
+                            aria-label={`Xem tài khoản ${user.fullName}`}
+                            className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 disabled:opacity-40"
+                          >
+                            <Eye size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isProcessing}
+                            onClick={() => setConfirmingUser(user)}
+                            title={user.isActive ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
+                            className={`rounded-xl border border-slate-200 bg-white p-2 transition disabled:opacity-40 ${
+                              user.isActive
+                                ? 'text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700'
+                                : 'text-emerald-600 hover:border-emerald-300 hover:bg-emerald-50'
+                            }`}
+                          >
+                            {user.isActive ? <Lock size={15} /> : <Unlock size={15} />}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isProcessing}
+                            onClick={() => setDeletingUser(user)}
+                            title="Xóa tài khoản"
+                            aria-label={`Xóa tài khoản ${user.fullName}`}
+                            className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <PaginationBar
+          page={page}
+          totalPages={result?.meta?.totalPages || 1}
+          totalCount={result?.meta?.totalCount}
+          itemLabel="tài khoản"
+          onPageChange={setPage}
+        />
+      </Panel>
 
       <AdminModal
         open={Boolean(selectedUserId)}
@@ -479,79 +517,9 @@ function formatDate(value: string | null) {
 
 function DetailField({ icon, label, value }: { icon?: React.ReactNode; label: string; value: string }) {
   return (
-    <div className="min-w-0">
-      <p className="flex items-center gap-1.5 text-xs text-slate-500">{icon}{label}</p>
-      <p className="mt-1 break-words text-sm font-medium text-slate-800">{value}</p>
-    </div>
-  );
-}
-
-/* Header trang */
-function PageHeading({ title, subtitle }: { title: string; subtitle: string }) {
-  return (
-    <div className="mb-6">
-      <h2 className="font-display text-3xl font-bold">{title}</h2>
-      <p className="mt-1 text-sm text-muted">{subtitle}</p>
-    </div>
-  );
-}
-
-/* Thanh công cụ / Tìm kiếm */
-function Toolbar({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  return (
-    <div className="mb-4 max-w-md">
-      <Input
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder="Tìm theo tên, email, số điện thoại..."
-        leftIcon={<Search size={16} />}
-        size="sm"
-        fullWidth
-      />
-    </div>
-  );
-}
-
-/* Thông báo lỗi */
-function ErrorMessage({ text }: { text: string }) {
-  return (
-    <p className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
-      {text}
-    </p>
-  );
-}
-
-/* Phân trang */
-function Pagination({
-  page,
-  totalPages,
-  onChange,
-}: {
-  page: number;
-  totalPages: number;
-  onChange: (page: number) => void;
-}) {
-  return (
-    <div className="mt-4 flex items-center justify-between text-sm text-muted">
-      <span>
-        Trang <strong className="text-foreground">{page}</strong> / {totalPages}
-      </span>
-      <div className="flex gap-2">
-        <button
-          disabled={page <= 1}
-          onClick={() => onChange(page - 1)}
-          className="rounded-xl border border-border px-4 py-2 text-xs font-semibold transition hover:bg-black/5 disabled:opacity-40"
-        >
-          Trước
-        </button>
-        <button
-          disabled={page >= totalPages}
-          onClick={() => onChange(page + 1)}
-          className="rounded-xl border border-border px-4 py-2 text-xs font-semibold transition hover:bg-black/5 disabled:opacity-40"
-        >
-          Sau
-        </button>
-      </div>
+    <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+      <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{icon}{label}</p>
+      <p className="mt-1 break-words text-sm font-semibold text-slate-800">{value}</p>
     </div>
   );
 }

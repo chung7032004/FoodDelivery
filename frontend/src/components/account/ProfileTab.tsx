@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Camera, Pencil, X } from "lucide-react";
-import { toast } from "sonner";
+import { appToast } from "@/utils/toast";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import { getImageUrl } from "@/utils/image";
@@ -55,7 +55,7 @@ export function ProfileTab({ user, onUpdated }: { user: AccountResponse; onUpdat
       onUpdated(refreshed.data);
       setAvatarFile(null);
       setIsEditing(false);
-      toast.success("Đã cập nhật hồ sơ.");
+      appToast.success("Đã cập nhật hồ sơ.");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Không thể cập nhật hồ sơ.");
     } finally {

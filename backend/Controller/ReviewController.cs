@@ -33,10 +33,34 @@ public class ReviewController : ControllerBase
                 "ORDER_ITEM_NOT_FOUND" => NotFound(result),
                 "RATING_INVALID" => BadRequest(result),
                 "ORDER_ITEM_ALREADY_REVIEWED" => Conflict(result),
+                "ORDER_NOT_COMPLETED" => Conflict(result),
+                "ORDER_ITEM_NOT_REVIEWABLE" => BadRequest(result),
                 "FORBIDDEN" => Forbid(),
                 _ => BadRequest(result)
             };
         }
+        return Ok(result);
+    }
+
+    [HttpPost("orders/{orderId:guid}")]
+    [HasPermission(PermissionConstants.Review.Create)]
+    public async Task<IActionResult> CreateOrderReviews(Guid orderId, [FromBody] OrderReviewCreateDto request)
+    {
+        var customerId = User.GetUserId();
+        var result = await _reviewService.AddOrderReviewsAsync(orderId, request, customerId);
+
+        if (!result.IsSuccess)
+        {
+            return result.ErrorCode switch
+            {
+                "ORDER_NOT_FOUND" or "ORDER_ITEM_NOT_FOUND" => NotFound(result),
+                "FORBIDDEN" => Forbid(),
+                "ORDER_NOT_COMPLETED" or "ORDER_ITEM_ALREADY_REVIEWED" => Conflict(result),
+                "RATING_INVALID" or "ORDER_ITEM_NOT_REVIEWABLE" or "REVIEW_ITEMS_REQUIRED" or "DUPLICATE_ORDER_ITEMS" => BadRequest(result),
+                _ => BadRequest(result)
+            };
+        }
+
         return Ok(result);
     }
     //GET	/api/customers/me/reviews
@@ -59,9 +83,8 @@ public class ReviewController : ControllerBase
         {
             return result.ErrorCode switch
             {
-                   
                 "REVIEW_NOT_FOUND" => NotFound(result),
-                "REVIEW_EDIT_EXPIRED" => BadRequest(result),
+                "RATING_INVALID" or "REVIEW_EDIT_EXPIRED" => BadRequest(result),
                 "FORBIDDEN" => Forbid(),
                 _ => BadRequest(result)
             };

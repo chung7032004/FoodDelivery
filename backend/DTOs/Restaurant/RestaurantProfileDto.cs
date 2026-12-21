@@ -25,4 +25,6 @@ public class PublicRestaurantProfileDto
     public TimeSpan CloseTime { get; set; }
     public double Latitude { get; set; }
     public double Longitude { get; set; }
+    public double AverageRating { get; set; }
+    public int ReviewCount { get; set; }
 }

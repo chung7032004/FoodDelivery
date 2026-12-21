@@ -37,8 +37,9 @@ export default function ShipperProfilePage() {
     <ShipperLayout>
       <PageHeader
         eyebrow="Thiết lập tài khoản"
+        accent="emerald"
         title="Hồ sơ shipper"
-        description="Cập nhật thông tin liên hệ và địa chỉ của bạn."
+        description="Cập nhật thông tin liên hệ và địa chỉ cá nhân của bạn."
       />
       {error && (
         <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

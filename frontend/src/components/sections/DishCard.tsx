@@ -1,26 +1,40 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LoaderCircle, RefreshCw, Utensils } from 'lucide-react';
+import {
+  Flame,
+  Heart,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Star,
+  Store,
+  Tag,
+  Utensils,
+} from 'lucide-react';
 import type { Dish } from '@/types';
-import { Badge, StarRating } from '../ui';
+import { Badge } from '../ui';
 import Skeleton from '../ui/Skeleton';
 import { getImageUrl } from '@/utils/image';
 import { cn } from '@/utils/cn';
 
-// ─── formatPrice ─────────────────────────────────────────────────
 function formatPrice(price: number): string {
-  return price.toLocaleString('vi-VN') + 'đ';
+  return `${price.toLocaleString('vi-VN')}đ`;
 }
 
 // ─── DishCard ─────────────────────────────────────────────────────
 interface DishCardProps {
   dish: Dish;
   onAddToCart?: (dish: Dish) => void;
+  hideRestaurant?: boolean;
 }
 
-export function DishCard({ dish, onAddToCart }: DishCardProps) {
+export function DishCard({ dish, onAddToCart, hideRestaurant = false }: DishCardProps) {
   const [favorite, setFavorite] = useState(dish.isFavorite ?? false);
   const navigate = useNavigate();
+  const isAvailable = dish.isAvailable !== false;
+  const rating = dish.rating ?? 0;
+  const reviewCount = dish.reviewCount ?? 0;
 
   return (
     <article
@@ -34,36 +48,60 @@ export function DishCard({ dish, onAddToCart }: DishCardProps) {
         }
       }}
       className={cn(
-        'group cursor-pointer overflow-hidden rounded-2xl bg-white shadow-sm',
-        'transition-all duration-200 hover:-translate-y-1 hover:shadow-xl',
-        'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50'
+        'group relative flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm',
+        'transition-all duration-300 hover:-translate-y-1 hover:border-orange-300/80 hover:shadow-[0_18px_36px_-14px_rgba(232,68,26,0.22)]',
+        'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50',
+        !isAvailable && 'opacity-85'
       )}
     >
       {/* Thumbnail */}
       <div
-        className="relative h-40 overflow-hidden"
-        style={{ background: dish.bgGradient ?? 'linear-gradient(135deg,#FFF0E8,#FFE0CC)' }}
+        className="relative aspect-[4/3] w-full overflow-hidden"
+        style={{ background: dish.bgGradient ?? 'linear-gradient(135deg,#FFF4ED,#FFE4D3)' }}
       >
         {dish.mainImageUrl ? (
           <img
             src={getImageUrl(dish.mainImageUrl)}
             alt={dish.name}
             loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+            className={cn(
+              'h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105',
+              !isAvailable && 'grayscale-[45%]'
+            )}
             onError={(e) => {
               const img = e.currentTarget;
-              img.onerror = null; // tránh loop
+              img.onerror = null;
               img.src = '/placeholder-food.png';
             }}
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center">
-            <Utensils size={48} className="text-[#fb6900]/30" />
+            <Utensils size={42} className="text-orange-400/45" />
           </div>
         )}
 
-        {/* Tag badge */}
-        {dish.tag && <Badge label={dish.tag} color={dish.tagColor} />}
+        {/* Subtle gradient overlay for badge legibility */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-950/55 via-slate-950/15 to-transparent" />
+
+        {/* Top-left badges */}
+        <div className="absolute left-2.5 top-2.5 flex flex-wrap items-center gap-1.5">
+          {dish.isFeatured && isAvailable && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#E8441A] to-[#FF6B35] px-2.5 py-1 text-[11px] font-bold text-white shadow-sm">
+              <Flame size={12} className="fill-amber-200 text-amber-200" />
+              Nổi bật
+            </span>
+          )}
+          {dish.tag && <Badge label={dish.tag} color={dish.tagColor} />}
+        </div>
+
+        {/* Unavailable overlay */}
+        {!isAvailable && (
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/45 backdrop-blur-[1px]">
+            <span className="rounded-full bg-white/95 px-3.5 py-1.5 text-xs font-bold text-slate-800 shadow">
+              Tạm hết món
+            </span>
+          </div>
+        )}
 
         {/* Favorite button */}
         <button
@@ -74,46 +112,110 @@ export function DishCard({ dish, onAddToCart }: DishCardProps) {
             e.stopPropagation();
             setFavorite((v) => !v);
           }}
-          className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm shadow-md transition-transform hover:scale-110 active:scale-95"
+          className={cn(
+            'absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 shadow-sm backdrop-blur-sm transition-all duration-200 hover:scale-110 active:scale-95',
+            favorite ? 'text-rose-500' : 'text-slate-500 hover:text-rose-500'
+          )}
         >
-          {favorite ? '❤️' : '🤍'}
+          <Heart size={15} className={favorite ? 'fill-rose-500' : ''} />
         </button>
+
+        {/* Bottom-left rating pill */}
+        <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1.5">
+          {reviewCount > 0 ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-800 shadow-sm backdrop-blur-sm">
+              <Star size={12} className="fill-amber-400 text-amber-400" />
+              <span>{rating.toFixed(1)}</span>
+              <span className="font-medium text-slate-400">({reviewCount})</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-full bg-slate-900/75 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
+              <Sparkles size={11} className="text-amber-300" />
+              Món mới
+            </span>
+          )}
+          {dish.distance && (
+            <span className="rounded-full bg-slate-900/70 px-2 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+              {dish.distance}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Content */}
-      <div className="p-3 sm:p-4">
-        <h3 className="mb-1 line-clamp-1 font-display text-sm font-semibold text-gray-900 sm:text-[15px]">
-          {dish.name}
-        </h3>
-        {(dish.category || dish.restaurant || dish.distance) && (
-          <p className="mb-3 line-clamp-1 text-xs text-gray-400">
-            {dish.category ? `🍽 ${dish.category}` : dish.restaurant ? `🏠 ${dish.restaurant}` : ''}
-            {dish.distance && <> · {dish.distance}</>}
-          </p>
-        )}
-
-        {/* Footer */}
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-display text-base font-bold text-brand sm:text-lg">
-            {formatPrice(dish.price)}
-          </span>
-
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {dish.rating && dish.rating > 0 && (
-              <StarRating rating={dish.rating} reviewCount={dish.reviewCount} />
-            )}
+      <div className="flex flex-1 flex-col p-3.5 sm:p-4">
+        {/* Category & Restaurant */}
+        <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+          {dish.category && (
+            <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-orange-50 px-2 py-0.5 font-semibold text-orange-700">
+              <Tag size={10} className="shrink-0" />
+              <span className="truncate">{dish.category}</span>
+            </span>
+          )}
+          {!hideRestaurant && dish.restaurant && (
             <button
               type="button"
-              aria-label="Thêm vào giỏ"
+              onClick={(e) => {
+                if (!dish.restaurantId) return;
+                e.stopPropagation();
+                navigate(`/restaurants/${dish.restaurantId}`);
+              }}
+              className={cn(
+                'inline-flex min-w-0 items-center gap-1 text-slate-500 transition',
+                dish.restaurantId ? 'hover:text-brand hover:underline' : 'cursor-default'
+              )}
+              title={dish.restaurant}
+            >
+              <Store size={11} className="shrink-0 text-slate-400" />
+              <span className="truncate font-medium">{dish.restaurant}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Dish Name */}
+        <h3 className="line-clamp-1 font-display text-[15px] font-bold leading-snug text-slate-900 transition-colors group-hover:text-brand">
+          {dish.name}
+        </h3>
+
+        {/* Description */}
+        <p className="mt-1.5 line-clamp-2 min-h-[2.25rem] text-xs leading-relaxed text-slate-500">
+          {dish.description?.trim() || 'Chế biến tươi ngon mỗi ngày, đóng gói cẩn thận và giao nhanh tận nơi.'}
+        </p>
+
+        {/* Footer: Price & Add to Cart */}
+        <div className="mt-auto flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <div className="min-w-0">
+            <span className="block font-display text-base font-extrabold tracking-tight text-brand sm:text-[17px]">
+              {formatPrice(dish.price)}
+            </span>
+          </div>
+
+          {onAddToCart && (
+            <button
+              type="button"
+              disabled={!isAvailable}
+              aria-label={`Thêm ${dish.name} vào giỏ`}
               onClick={(e) => {
                 e.stopPropagation();
-                onAddToCart?.(dish);
+                if (isAvailable) onAddToCart(dish);
               }}
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-lg font-medium text-white transition-all hover:scale-110 hover:bg-brand-dark active:scale-95"
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-2 text-xs font-bold transition-all duration-200',
+                isAvailable
+                  ? 'bg-brand text-white shadow-sm shadow-orange-500/25 hover:bg-brand-dark hover:shadow-md active:scale-95'
+                  : 'cursor-not-allowed bg-slate-100 text-slate-400'
+              )}
             >
-              +
+              {isAvailable ? (
+                <>
+                  <Plus size={14} strokeWidth={2.6} />
+                  <span>Thêm</span>
+                </>
+              ) : (
+                <span>Hết món</span>
+              )}
             </button>
-          </div>
+          )}
         </div>
       </div>
     </article>
@@ -159,11 +261,18 @@ export function DishGrid({
   }, [error, hasNextPage, isFetchingNextPage, isLoading, onLoadMore]);
 
   return (
-    <section id="mon-an" aria-labelledby="home-products-heading" className="mx-auto max-w-7xl scroll-mt-24 px-4 pb-12 sm:px-6 lg:px-8">
-      <div className="mb-5 flex items-end justify-between gap-4 sm:mb-7">
+    <section
+      id="mon-an"
+      aria-labelledby="home-products-heading"
+      className="mx-auto max-w-7xl scroll-mt-24 px-4 pb-12 sm:px-6 lg:px-8"
+    >
+      <div className="mb-6 flex items-end justify-between gap-4 sm:mb-7">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-orange-600">Khám phá thực đơn</p>
-          <h2 id="home-products-heading" className="mt-1 font-display text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">
+          <h2
+            id="home-products-heading"
+            className="mt-1 font-display text-xl font-extrabold tracking-tight text-slate-950 sm:text-2xl"
+          >
             Món ngon dành cho bạn
           </h2>
         </div>
@@ -171,15 +280,28 @@ export function DishGrid({
       </div>
 
       {isLoading ? (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 lg:gap-5">
           {Array.from({ length: 8 }).map((_, i) => (
-            <Skeleton key={i} shape="rect" height={220} className="rounded-2xl" />
+            <div key={i} className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white p-3 space-y-3">
+              <Skeleton shape="rect" height={170} className="w-full rounded-xl" />
+              <Skeleton shape="rect" height={16} className="w-1/2 rounded-md" />
+              <Skeleton shape="rect" height={20} className="w-4/5 rounded-md" />
+              <Skeleton shape="rect" height={28} className="w-full rounded-md" />
+              <div className="flex items-center justify-between pt-1">
+                <Skeleton shape="rect" height={22} className="w-1/3 rounded-md" />
+                <Skeleton shape="rect" height={32} className="w-20 rounded-xl" />
+              </div>
+            </div>
           ))}
         </div>
       ) : error && dishes.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white px-5 py-12 text-center">
+        <div className="rounded-2xl border border-slate-200 bg-white px-5 py-12 text-center shadow-sm">
           <p className="text-sm text-slate-600">Không tải được danh sách món ăn.</p>
-          <button type="button" onClick={onRetry} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-600">
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark"
+          >
             <RefreshCw size={15} /> Thử lại
           </button>
         </div>
@@ -191,7 +313,7 @@ export function DishGrid({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 lg:gap-5">
             {dishes.map((dish) => (
               <DishCard key={dish.id} dish={dish} onAddToCart={onAddToCart} />
             ))}

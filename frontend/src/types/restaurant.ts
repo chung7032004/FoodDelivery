@@ -48,7 +48,10 @@ export interface RestaurantProfile {
   longitude: number;
 }
 
-export type PublicRestaurantProfile = RestaurantProfile;
+export interface PublicRestaurantProfile extends RestaurantProfile {
+  averageRating: number;
+  reviewCount: number;
+}
 
 export interface RestaurantStatus {
   isOpen: boolean;

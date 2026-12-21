@@ -1,14 +1,34 @@
-import { useEffect, useState } from 'react';
-import { Search } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { RefreshCw, Search, ShoppingBag } from 'lucide-react';
 import { AdminLayout } from './AdminLayout';
+import {
+  EmptyState,
+  LoadingState,
+  PageHeader,
+  PaginationBar,
+  Panel,
+} from '@/components/admin/AdminUI';
 import Input from '@/components/ui/Input';
 import { AdminOrder, adminService, PagedResult } from '@/services/admin.service';
+import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 const money = new Intl.NumberFormat('vi-VN', {
   style: 'currency',
   currency: 'VND',
   maximumFractionDigits: 0,
 });
+
+const STATUS_FILTERS = [
+  { value: '', label: 'Tất cả' },
+  { value: 'Pending', label: 'Chờ xác nhận' },
+  { value: 'WaitingCustomerDecision', label: 'Chờ khách' },
+  { value: 'Confirmed', label: 'Đã xác nhận' },
+  { value: 'Preparing', label: 'Đang chuẩn bị' },
+  { value: 'ReadyForPickup', label: 'Chờ lấy hàng' },
+  { value: 'Shipping', label: 'Đang giao' },
+  { value: 'Completed', label: 'Hoàn tất' },
+  { value: 'Cancelled', label: 'Đã hủy' },
+];
 
 export default function AdminOrdersPage() {
   const [result, setResult] = useState<PagedResult<AdminOrder> | null>(null);
@@ -18,11 +38,8 @@ export default function AdminOrdersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Tải danh sách đơn hàng
-  useEffect(() => {
-    let isSubscribed = true;
-
-    async function fetchOrders() {
+  const fetchOrders = useCallback(
+    async (notifyOnError = false) => {
       setLoading(true);
       setError('');
       try {
@@ -32,160 +49,176 @@ export default function AdminOrdersPage() {
           page,
           pageSize: 10,
         });
-        if (isSubscribed) setResult(data);
+        setResult(data);
       } catch (err) {
-        if (isSubscribed) setError('Không thể tải danh sách đơn hàng.');
+        const message = getApiErrorMessage(err, 'Không thể tải danh sách đơn hàng.');
+        setError(message);
+        if (notifyOnError) appToast.error(message);
       } finally {
-        if (isSubscribed) setLoading(false);
+        setLoading(false);
       }
-    }
+    },
+    [code, status, page]
+  );
 
-    void fetchOrders();
-
-    return () => {
-      isSubscribed = false;
-    };
-  }, [code, status, page]);
+  useEffect(() => {
+    void fetchOrders(false);
+  }, [fetchOrders]);
 
   return (
     <AdminLayout>
-      {/* Header */}
-      <div className="mb-6">
-        <h2 className="font-display text-3xl font-bold">Đơn hàng</h2>
-        <p className="mt-1 text-sm text-muted">Theo dõi đơn hàng trên toàn hệ thống.</p>
-      </div>
+      <PageHeader
+        eyebrow="Quản lý vận hành"
+        title="Đơn hàng toàn hệ thống"
+        description="Tìm kiếm theo mã đơn và theo dõi tiến độ xử lý của tất cả đơn hàng."
+        action={
+          <button
+            type="button"
+            onClick={() => void fetchOrders(true)}
+            disabled={loading}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:border-orange-300 hover:text-orange-700 disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+            Tải lại
+          </button>
+        }
+      />
 
-      {/* Thanh bộ lọc */}
-      <div className="mb-4 flex flex-wrap gap-3">
-        <Input
-            value={code}
-            onChange={(e) => {
-              setCode(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Mã đơn hàng..."
-            leftIcon={<Search size={16} />}
-            size="sm"
-            containerClassName="w-full sm:w-56"
-            fullWidth
-          />
-
-        <select
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(1);
-          }}
-          className="rounded-xl border border-border bg-surface px-3.5 py-2 text-sm text-foreground shadow-sm outline-none transition focus:border-orange-500"
-        >
-          <option value="">Tất cả trạng thái</option>
-          <option value="Pending">Chờ xác nhận</option>
-          <option value="Preparing">Đang chuẩn bị</option>
-          <option value="Delivering">Đang giao</option>
-          <option value="Completed">Hoàn thành</option>
-          <option value="Cancelled">Đã hủy</option>
-        </select>
-      </div>
-
-      {/* Thông báo lỗi */}
       {error && (
-        <p className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+        <div role="alert" className="mb-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
-        </p>
+        </div>
       )}
 
-      {/* Bảng danh sách đơn hàng */}
-      <div className="overflow-x-auto rounded-2xl border border-border bg-surface shadow-sm">
-        <table className="w-full min-w-[720px] text-left text-sm">
-          <thead>
-            <tr className="border-b border-border text-xs uppercase tracking-wider text-muted">
-              <th className="px-5 py-4">Mã đơn</th>
-              <th className="px-5 py-4">Khách hàng</th>
-              <th className="px-5 py-4">Tổng tiền</th>
-              <th className="px-5 py-4">Trạng thái</th>
-              <th className="px-5 py-4">Thời gian</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={5} className="px-5 py-10 text-center text-muted">
-                  Đang tải dữ liệu...
-                </td>
-              </tr>
-            ) : result?.data?.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-5 py-10 text-center text-muted">
-                  Không tìm thấy đơn hàng nào.
-                </td>
-              </tr>
-            ) : (
-              result?.data.map((order) => (
-                <tr
-                  key={order.id}
-                  className="border-b border-border transition-colors last:border-0 hover:bg-orange-500/[.02]"
-                >
-                  <td className="px-5 py-4 font-mono text-xs font-semibold text-orange-600">
-                    #{order.orderCode}
-                  </td>
-                  <td className="px-5 py-4 font-semibold">{order.customerName}</td>
-                  <td className="px-5 py-4 font-medium">{money.format(order.totalAmount)}</td>
-                  <td className="px-5 py-4">
-                    <OrderStatusBadge status={String(order.status)} />
-                  </td>
-                  <td className="px-5 py-4 text-xs text-muted">
-                    {new Date(order.createdAt).toLocaleString('vi-VN')}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <Panel>
+        {/* Filter Toolbar */}
+        <div className="space-y-3 border-b border-slate-100 bg-slate-50/50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Input
+              value={code}
+              onChange={(e) => {
+                setCode(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Tìm theo mã đơn hàng..."
+              leftIcon={<Search size={16} />}
+              size="sm"
+              containerClassName="w-full sm:w-72"
+              fullWidth
+            />
+            <span className="text-xs font-semibold text-slate-500">
+              {result?.meta?.totalCount ?? 0} đơn hàng
+            </span>
+          </div>
 
-      {/* Phân trang */}
-      <div className="flex items-center justify-between py-4 text-sm text-muted">
-        <span>
-          Trang <strong className="text-foreground">{page}</strong> / {result?.meta?.totalPages || 1}
-        </span>
-        <div className="flex gap-2">
-          <button
-            disabled={page <= 1}
-            onClick={() => setPage((p) => p - 1)}
-            className="rounded-xl border border-border px-4 py-2 text-xs font-semibold transition hover:bg-black/5 disabled:opacity-40"
-          >
-            Trước
-          </button>
-          <button
-            disabled={page >= (result?.meta?.totalPages || 1)}
-            onClick={() => setPage((p) => p + 1)}
-            className="rounded-xl border border-border px-4 py-2 text-xs font-semibold transition hover:bg-black/5 disabled:opacity-40"
-          >
-            Sau
-          </button>
+          <div className="flex flex-wrap gap-1.5">
+            {STATUS_FILTERS.map((item) => {
+              const active = status === item.value;
+              return (
+                <button
+                  key={item.value || 'all'}
+                  type="button"
+                  onClick={() => {
+                    setStatus(item.value);
+                    setPage(1);
+                  }}
+                  className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                    active
+                      ? 'border-orange-500 bg-orange-500 text-white shadow-xs'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-orange-300 hover:text-orange-700'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+
+        {/* Table */}
+        {loading ? (
+          <LoadingState message="Đang tải danh sách đơn hàng..." />
+        ) : !result?.data?.length ? (
+          <EmptyState
+            icon={ShoppingBag}
+            title="Không tìm thấy đơn hàng nào"
+            description="Thử thay đổi bộ lọc trạng thái hoặc từ khóa mã đơn hàng."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="px-5 py-3.5">Mã đơn</th>
+                  <th className="px-5 py-3.5">Khách hàng</th>
+                  <th className="px-5 py-3.5">Tổng tiền</th>
+                  <th className="px-5 py-3.5">Trạng thái</th>
+                  <th className="px-5 py-3.5">Thời gian đặt</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {result.data.map((order) => (
+                  <tr key={order.id} className="transition-colors hover:bg-orange-50/30">
+                    <td className="px-5 py-3.5 font-mono text-xs font-bold text-orange-600">
+                      #{order.orderCode}
+                    </td>
+                    <td className="px-5 py-3.5 font-semibold text-slate-900">{order.customerName}</td>
+                    <td className="px-5 py-3.5 font-bold tabular-nums text-slate-800">
+                      {money.format(order.totalAmount)}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <OrderStatusBadge status={String(order.status)} />
+                    </td>
+                    <td className="px-5 py-3.5 text-xs text-slate-500">
+                      {new Date(order.createdAt).toLocaleString('vi-VN')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <PaginationBar
+          page={page}
+          totalPages={result?.meta?.totalPages || 1}
+          totalCount={result?.meta?.totalCount}
+          itemLabel="đơn hàng"
+          onPageChange={setPage}
+        />
+      </Panel>
     </AdminLayout>
   );
 }
 
-/* Badge hiển thị màu sắc theo trạng thái đơn hàng */
 function OrderStatusBadge({ status }: { status: string }) {
   const configs: Record<string, { label: string; className: string }> = {
-    Pending: { label: 'Chờ xác nhận', className: 'bg-amber-500/10 text-amber-700' },
-    Preparing: { label: 'Đang chuẩn bị', className: 'bg-blue-500/10 text-blue-700' },
-    Delivering: { label: 'Đang giao', className: 'bg-purple-500/10 text-purple-700' },
-    Completed: { label: 'Hoàn thành', className: 'bg-emerald-500/10 text-emerald-700' },
-    Cancelled: { label: 'Đã hủy', className: 'bg-red-500/10 text-red-700' },
+    '1': { label: 'Chờ xác nhận', className: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/70' },
+    Pending: { label: 'Chờ xác nhận', className: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/70' },
+    '2': { label: 'Chờ khách phản hồi', className: 'bg-violet-50 text-violet-700 ring-1 ring-violet-200/70' },
+    WaitingCustomerDecision: { label: 'Chờ khách phản hồi', className: 'bg-violet-50 text-violet-700 ring-1 ring-violet-200/70' },
+    '3': { label: 'Đã xác nhận', className: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/70' },
+    Confirmed: { label: 'Đã xác nhận', className: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/70' },
+    '4': { label: 'Đang chuẩn bị', className: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/70' },
+    Preparing: { label: 'Đang chuẩn bị', className: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/70' },
+    '5': { label: 'Chờ lấy hàng', className: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70' },
+    ReadyForPickup: { label: 'Chờ lấy hàng', className: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70' },
+    '6': { label: 'Đang giao', className: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200/70' },
+    Shipping: { label: 'Đang giao', className: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200/70' },
+    Delivering: { label: 'Đang giao', className: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200/70' },
+    '7': { label: 'Hoàn tất', className: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70' },
+    Completed: { label: 'Hoàn tất', className: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70' },
+    '8': { label: 'Đã hủy', className: 'bg-red-50 text-red-700 ring-1 ring-red-200/70' },
+    Cancelled: { label: 'Đã hủy', className: 'bg-red-50 text-red-700 ring-1 ring-red-200/70' },
   };
 
   const config = configs[status] || {
     label: status,
-    className: 'bg-gray-500/10 text-gray-700',
+    className: 'bg-slate-100 text-slate-700',
   };
 
   return (
-    <span className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${config.className}`}>
+    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${config.className}`}>
       {config.label}
     </span>
   );

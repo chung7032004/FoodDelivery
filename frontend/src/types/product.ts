@@ -11,6 +11,9 @@ export interface ProductResponseDto {
   categoryId: string;
   categoryName: string;
   restaurantId: string;
+  restaurantName?: string;
+  averageRating?: number;
+  reviewCount?: number;
 }
 
 export interface ProductQueryParams {

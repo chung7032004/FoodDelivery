@@ -60,3 +60,22 @@ public enum RoleAppealStatus
     Approved,
     Rejected
 }
+
+public enum VoucherScope
+{
+    Platform = 0,
+    Restaurant = 1
+}
+
+public enum VoucherDiscountType
+{
+    Percentage = 0,
+    FixedAmount = 1,
+    FreeShip = 2
+}
+
+public enum VoucherUsageStatus
+{
+    Applied = 0,
+    Released = 1
+}

@@ -122,9 +122,12 @@ namespace FoodDelivery.Repositories.Implements
             Guid shipperId,
             DateTime assignedAt)
         {
-            // Serialize claims per shipper until the surrounding transaction commits.
-            await _context.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock(hashtext({shipperId.ToString()}))");
+            // Serialize claims per shipper until the surrounding transaction commits (PostgreSQL).
+            if (_context.Database.IsNpgsql())
+            {
+                await _context.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock(hashtext({shipperId.ToString()}))");
+            }
 
             var hasActiveAssignment = await _context.OrderDetails.AnyAsync(detail =>
                 detail.ShipperId == shipperId

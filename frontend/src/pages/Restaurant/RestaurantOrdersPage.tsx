@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Check, ChefHat, Clock3, PackageCheck, Phone, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Check, ChefHat, ClipboardList, Clock3, PackageCheck, Phone, RefreshCw, Search } from 'lucide-react';
 import { RestaurantLayout } from './RestaurantLayout';
-import { PageHeader, Panel } from '@/components/admin/AdminUI';
+import { EmptyState, LoadingState, PageHeader, Panel } from '@/components/admin/AdminUI';
 import { RestaurantOrder, staffService } from '@/services/staff.service';
 import { CancelOrderModal } from '@/components/modals/CancelOrderModal';
+import Input from '@/components/ui/Input';
+import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 const RESTAURANT_CANCEL_SUGGESTIONS = [
   'Món trong đơn đã hết nguyên liệu',
@@ -49,6 +51,7 @@ export default function RestaurantOrdersPage() {
   const [tab, setTab] = useState<Tab>('active');
   const [completedDays, setCompletedDays] = useState(30);
   const [statusFilter, setStatusFilter] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -96,12 +99,23 @@ export default function RestaurantOrdersPage() {
     setBusy(order.id);
     setError('');
     try {
-      if (next === 'confirm') await staffService.confirm(order.id, prepMinutes);
-      if (next === 'prepare') await staffService.startPreparing(order.id);
-      if (next === 'ready') await staffService.markReady(order.id);
+      if (next === 'confirm') {
+        await staffService.confirm(order.id, prepMinutes);
+        appToast.success(`Đã xác nhận đơn #${order.orderNumber}.`);
+      }
+      if (next === 'prepare') {
+        await staffService.startPreparing(order.id);
+        appToast.info(`Đơn #${order.orderNumber} đã chuyển sang đang chế biến.`);
+      }
+      if (next === 'ready') {
+        await staffService.markReady(order.id);
+        appToast.success(`Đơn #${order.orderNumber} đã sẵn sàng bàn giao cho shipper.`);
+      }
       await loadOrders();
-    } catch {
-      setError('Không thể cập nhật đơn hàng.');
+    } catch (err) {
+      const message = getApiErrorMessage(err, 'Không thể cập nhật đơn hàng.');
+      setError(message);
+      appToast.error(message);
     } finally {
       setBusy('');
     }
@@ -112,9 +126,12 @@ export default function RestaurantOrdersPage() {
     setError('');
     try {
       await staffService.reportOutOfStock(order.id, removedProductIds, note);
+      appToast.warning(`Đã gửi thông báo hết món cho khách ở đơn #${order.orderNumber}.`);
       await loadOrders();
-    } catch {
-      setError('Không thể báo món hết hàng. Vui lòng kiểm tra lại đơn và thử lại.');
+    } catch (err) {
+      const message = getApiErrorMessage(err, 'Không thể báo món hết hàng. Vui lòng kiểm tra lại đơn và thử lại.');
+      setError(message);
+      appToast.error(message);
     } finally {
       setBusy('');
     }
@@ -127,106 +144,139 @@ export default function RestaurantOrdersPage() {
     setError('');
     try {
       await staffService.cancelOrder(cancellingOrder.id, reason);
+      appToast.info(`Đã hủy đơn #${cancellingOrder.orderNumber}.`);
       setCancellingOrder(null);
       await loadOrders();
-    } catch {
-      setCancelError('Không thể hủy đơn hàng. Vui lòng kiểm tra trạng thái đơn và thử lại.');
+    } catch (err) {
+      const message = getApiErrorMessage(err, 'Không thể hủy đơn hàng. Vui lòng kiểm tra trạng thái đơn và thử lại.');
+      setCancelError(message);
+      appToast.error(message);
     } finally {
       setBusy('');
     }
   }
 
   const visibleStatuses = tab === 'active' ? activeStatuses : completedStatuses;
-  const visibleOrders = orders.filter((order) =>
-    visibleStatuses.includes(order.status) && (statusFilter === null || order.status === statusFilter)
-  );
+  const keyword = searchQuery.trim().toLowerCase();
+  const visibleOrders = orders.filter((order) => {
+    const matchStatus =
+      visibleStatuses.includes(order.status) &&
+      (statusFilter === null || order.status === statusFilter);
+    if (!matchStatus) return false;
+    if (!keyword) return true;
+    return (
+      order.orderNumber.toLowerCase().includes(keyword) ||
+      order.customerName.toLowerCase().includes(keyword) ||
+      order.customerPhone.toLowerCase().includes(keyword)
+    );
+  });
 
   return (
     <RestaurantLayout>
       <PageHeader
         eyebrow="Vận hành nhà hàng"
+        accent="sky"
         title="Quản lý đơn hàng"
-        description="Xử lý đơn theo từng bước từ xác nhận đến bàn giao cho shipper."
+        description="Theo dõi đơn mới theo thời gian thực và xử lý từng bước từ xác nhận đến bàn giao shipper."
+        action={
+          <button
+            type="button"
+            onClick={() => void loadOrders()}
+            disabled={loading}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:border-sky-300 hover:text-sky-700 disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+            Tải lại
+          </button>
+        }
       />
 
-      {/* Điều hướng Tab */}
-      <div className="mb-6 flex gap-2 border-b border-slate-200">
-        <button
-          onClick={() => setTab('active')}
-          className={`border-b-2 px-4 py-3 text-sm font-bold transition ${
-            tab === 'active'
-              ? 'border-sky-600 text-sky-700'
-              : 'border-transparent text-slate-500 hover:text-slate-700'
-          }`}
-        >
-          Đang xử lý ({orders.filter((order) => activeStatuses.includes(order.status)).length})
-        </button>
-        <button
-          onClick={() => setTab('completed')}
-          className={`border-b-2 px-4 py-3 text-sm font-bold transition ${
-            tab === 'completed'
-              ? 'border-sky-600 text-sky-700'
-              : 'border-transparent text-slate-500 hover:text-slate-700'
-          }`}
-        >
-          Đã hoàn tất / hủy ({orders.filter((order) => completedStatuses.includes(order.status)).length})
-        </button>
-        <button
-          type="button"
-          onClick={() => void loadOrders()}
-          disabled={loading}
-          aria-label="Tải lại danh sách đơn"
-          className="ml-auto self-center rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-        >
-          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-        </button>
-      </div>
-
-      <div className="mb-5 flex flex-wrap items-center gap-2">
-        {tab === 'completed' && (
-          <label className="mr-2 flex items-center gap-2 text-xs font-medium text-slate-600">
-            Thời gian
-            <select
-              value={completedDays}
-              onChange={(event) => setCompletedDays(Number(event.target.value))}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-sky-400"
+      {/* Điều hướng Tab & Tìm kiếm */}
+      <Panel className="mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 pt-2">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setTab('active')}
+              className={`border-b-2 px-3 py-3 text-sm font-bold transition ${
+                tab === 'active'
+                  ? 'border-sky-600 text-sky-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
             >
-              <option value={30}>30 ngày gần nhất</option>
-              <option value={90}>90 ngày gần nhất</option>
-              <option value={0}>Tất cả thời gian</option>
-            </select>
-          </label>
-        )}
-        <StatusFilter label="Tất cả" active={statusFilter === null} onClick={() => setStatusFilter(null)} />
-        {visibleStatuses.map((status) => (
-          <StatusFilter
-            key={status}
-            label={statusLabels[status]}
-            count={orders.filter((order) => order.status === status).length}
-            active={statusFilter === status}
-            onClick={() => setStatusFilter(status)}
-          />
-        ))}
-      </div>
+              Đang xử lý ({orders.filter((order) => activeStatuses.includes(order.status)).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('completed')}
+              className={`border-b-2 px-3 py-3 text-sm font-bold transition ${
+                tab === 'completed'
+                  ? 'border-sky-600 text-sky-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              Đã hoàn tất / hủy ({orders.filter((order) => completedStatuses.includes(order.status)).length})
+            </button>
+          </div>
+
+          <div className="py-2 w-full sm:w-64">
+            <Input
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Tìm mã đơn, tên hoặc SĐT khách..."
+              leftIcon={<Search size={15} />}
+              size="sm"
+              fullWidth
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 bg-slate-50/50 p-4">
+          {tab === 'completed' && (
+            <label className="mr-2 flex items-center gap-2 text-xs font-semibold text-slate-600">
+              Thời gian
+              <select
+                value={completedDays}
+                onChange={(event) => setCompletedDays(Number(event.target.value))}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 outline-none focus:border-sky-400"
+              >
+                <option value={30}>30 ngày gần nhất</option>
+                <option value={90}>90 ngày gần nhất</option>
+                <option value={0}>Tất cả thời gian</option>
+              </select>
+            </label>
+          )}
+          <StatusFilter label="Tất cả" active={statusFilter === null} onClick={() => setStatusFilter(null)} />
+          {visibleStatuses.map((status) => (
+            <StatusFilter
+              key={status}
+              label={statusLabels[status]}
+              count={orders.filter((order) => order.status === status).length}
+              active={statusFilter === status}
+              onClick={() => setStatusFilter(status)}
+            />
+          ))}
+        </div>
+      </Panel>
 
       {error && (
-        <p className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600 shadow-sm">
+        <div role="alert" className="mb-5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
-        </p>
+        </div>
       )}
 
       {/* Hiển thị danh sách */}
       {loading ? (
         <Panel>
-          <div className="p-10 text-center text-sm text-slate-500">
-            Đang tải danh sách đơn hàng...
-          </div>
+          <LoadingState message="Đang tải danh sách đơn hàng..." />
         </Panel>
       ) : visibleOrders.length === 0 ? (
         <Panel>
-          <div className="p-12 text-center text-slate-500">
-            Chưa có đơn hàng nào trong danh sách này.
-          </div>
+          <EmptyState
+            icon={ClipboardList}
+            title="Chưa có đơn hàng phù hợp"
+            description="Đơn hàng mới sẽ tự động cập nhật mỗi 15 giây."
+          />
         </Panel>
       ) : (
         <div className="grid gap-5 xl:grid-cols-2">
@@ -419,17 +469,32 @@ function OrderCard({
       {/* Tổng tiền & Nút Thao tác */}
       <div>
         {order.status === 1 && (
-          <label className="mb-3 flex items-center gap-2 text-xs font-medium text-slate-600">
-            Thời gian chuẩn bị (phút, không bắt buộc)
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-2.5 text-xs">
+            <span className="font-semibold text-slate-600">Dự kiến nấu (phút):</span>
+            {['10', '15', '20', '30'].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setPrepMinutes(preset)}
+                className={`rounded-lg border px-2 py-1 font-bold transition ${
+                  prepMinutes === preset
+                    ? 'border-sky-600 bg-sky-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-sky-300'
+                }`}
+              >
+                {preset}p
+              </button>
+            ))}
             <input
               type="number"
               min="1"
               value={prepMinutes}
               onChange={(event) => setPrepMinutes(event.target.value)}
-              className="w-20 rounded-lg border border-slate-200 px-2 py-1.5 text-sm"
+              placeholder="Khác"
+              className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold outline-none focus:border-sky-400"
               aria-label="Thời gian chuẩn bị dự kiến (phút)"
             />
-          </label>
+          </div>
         )}
         <div className="flex items-center justify-between gap-3 pt-2">
           <span className="text-sm font-bold text-slate-900">

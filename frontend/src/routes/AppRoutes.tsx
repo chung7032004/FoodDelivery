@@ -13,6 +13,7 @@ import { ProductListPage } from '@/pages/ProductListPage';
 import { CartPage } from '@/pages/CartPage';
 import { CheckoutPage } from '@/pages/CheckoutPage';
 import { PublicRestaurantPage } from '@/pages/PublicRestaurantPage';
+import { PromotionsPage } from '@/pages/PromotionsPage';
 
 import AdminUsersPage from '@/pages/Admin/AdminUsersPage';
 import AdminOrdersPage from '@/pages/Admin/AdminOrdersPage';
@@ -21,6 +22,7 @@ import AdminShippersPage from '@/pages/Admin/AdminShippersPage';
 import AdminCategoriesPage from '@/pages/Admin/AdminCategoriesPage';
 import AdminDashboardPage from '@/pages/Admin/AdminDashboardPage';
 import AdminProductsPage from '@/pages/Admin/AdminProductsPage';
+import VoucherManagementPage from '@/pages/Admin/VoucherManagementPage';
 import RestaurantManagementPage from '@/pages/Restaurant/RestaurantManagementPage';
 import RestaurantOrdersPage from '@/pages/Restaurant/RestaurantOrdersPage';
 import RestaurantApplyPage from '@/pages/Restaurant/RestaurantApplyPage';
@@ -47,6 +49,7 @@ export function AppRoutes() {
       <Route path="/list-category" element={<ListCategoryPage />} />
       <Route path="/product/:productId" element={<ProductDetailPage />} />
       <Route path="/restaurants/:restaurantId" element={<PublicRestaurantPage />} />
+      <Route path="/promotions" element={<PromotionsPage />} />
       <Route path="/products" element={<ProductListPage />} />
       <Route path="/cart" element={<ProtectedRoute><CartPage /></ProtectedRoute>} />
       <Route path="/checkout" element={<ProtectedRoute><CheckoutPage /></ProtectedRoute>} />
@@ -77,12 +80,14 @@ export function AppRoutes() {
       <Route path="/admin/reviews" element={<ProtectedRoute requiredRoles={['Admin']}><AdminReviewsPage /></ProtectedRoute>} />
       <Route path="/admin/categories" element={<ProtectedRoute requiredRoles={['Admin']}><AdminCategoriesPage /></ProtectedRoute>} />
       <Route path="/admin/products" element={<ProtectedRoute requiredRoles={['Admin']}><AdminProductsPage /></ProtectedRoute>} />
+      <Route path="/admin/vouchers" element={<ProtectedRoute requiredRoles={['Admin']}><VoucherManagementPage workspace="admin" /></ProtectedRoute>} />
       <Route path="/restaurant" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><RestaurantManagementPage /></RestaurantApprovalRoute></ProtectedRoute>} />
       <Route path="/restaurant/settings" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><RestaurantManagementPage /></RestaurantApprovalRoute></ProtectedRoute>} />
       <Route path="/restaurant/apply" element={<ProtectedRoute><RestaurantApplyPage /></ProtectedRoute>} />
       <Route path="/restaurant/orders" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><RestaurantOrdersPage /></RestaurantApprovalRoute></ProtectedRoute>} />
       <Route path="/restaurant/profile" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><RestaurantManagementPage /></RestaurantApprovalRoute></ProtectedRoute>} />
       <Route path="/restaurant/menu" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><AdminProductsPage workspace="restaurant" /></RestaurantApprovalRoute></ProtectedRoute>} />
+      <Route path="/restaurant/vouchers" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><VoucherManagementPage workspace="restaurant" /></RestaurantApprovalRoute></ProtectedRoute>} />
       <Route path="/shipper" element={<ProtectedRoute requiredRoles={['Shipper']}><ShipperHomePage /></ProtectedRoute>} />
       <Route path="/shipper/apply" element={<ProtectedRoute><ShipperApplyPage /></ProtectedRoute>} />
       <Route path="/shipper/orders" element={<ProtectedRoute requiredRoles={['Shipper']}><ShipperOrdersPage /></ProtectedRoute>} />

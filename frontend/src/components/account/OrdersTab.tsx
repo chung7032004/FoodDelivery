@@ -4,8 +4,11 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Package, RefreshCw }
 import { OrderDeliveryHistoryModal } from "@/components/modals/OrderDeliveryHistoryModal";
 import { OutOfStockProposalModal } from "@/components/modals/OutOfStockProposalModal";
 import { CancelOrderModal } from "@/components/modals/CancelOrderModal";
+import { OrderReviewModal } from "@/components/modals/OrderReviewModal";
 import { getImageUrl } from "@/utils/image";
 import { orderService, type OrderDetail, type OrderHistoryItem } from "@/services/order.service";
+import { reviewService, type OrderItemReviewRequest } from "@/services/review.service";
+import { appToast } from "@/utils/toast";
 
 const PAGE_SIZE = 5;
 const CUSTOMER_CANCEL_SUGGESTIONS = [
@@ -49,12 +52,22 @@ function getStatus(status: number | string) {
   return config ?? { label: String(status), className: "bg-slate-100 text-slate-600" };
 }
 
+function getErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message;
+  }
+  return fallback;
+}
+
 export function OrdersTab() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [proposalOrderId, setProposalOrderId] = useState<string | null>(null);
   const [cancellingOrder, setCancellingOrder] = useState<{ id: string; code: string } | null>(null);
+  const [reviewingOrderId, setReviewingOrderId] = useState<string | null>(null);
 
   const cancelMutation = useMutation({
     mutationFn: ({ orderId, reason }: { orderId: string; reason: string }) =>
@@ -63,6 +76,25 @@ export function OrdersTab() {
       setCancellingOrder(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["my-order-history"] }),
+      ]);
+    },
+  });
+  const reviewMutation = useMutation({
+    mutationFn: async ({ orderId, items }: { orderId: string; items: OrderItemReviewRequest[] }) => {
+      const result = await reviewService.createOrderReviews(orderId, items);
+      if (!result.isSuccess) throw new Error(result.message ?? "Không thể gửi đánh giá.");
+      return result;
+    },
+    onSuccess: async (_result, variables) => {
+      setReviewingOrderId(null);
+      appToast.success("Cảm ơn bạn đã đánh giá món ăn.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["my-order-history"] }),
+        queryClient.invalidateQueries({ queryKey: ["my-order-detail", variables.orderId] }),
+        queryClient.invalidateQueries({ queryKey: ["my-reviews"] }),
+        queryClient.invalidateQueries({ queryKey: ["product-detail"] }),
+        queryClient.invalidateQueries({ queryKey: ["product-reviews"] }),
+        queryClient.invalidateQueries({ queryKey: ["public-restaurant"] }),
       ]);
     },
   });
@@ -157,6 +189,10 @@ export function OrdersTab() {
                   cancelMutation.reset();
                   setCancellingOrder({ id: orderId, code: orderCode });
                 }}
+                onReview={(orderId) => {
+                  reviewMutation.reset();
+                  setReviewingOrderId(orderId);
+                }}
               />
             ))}
           </div>
@@ -216,6 +252,24 @@ export function OrdersTab() {
           cancelMutation.reset();
         }}
       />
+      <OrderReviewModal
+        key={reviewingOrderId ?? "closed"}
+        isOpen={Boolean(reviewingOrderId && detail && reviewingOrderId === detail.orderId)}
+        orderCode={detail?.orderCode ?? ""}
+        items={detail?.items.filter((item) => !item.isRemoved && !item.isReviewed) ?? []}
+        isSubmitting={reviewMutation.isPending}
+        error={reviewMutation.isError
+          ? getErrorMessage(reviewMutation.error, "Không thể gửi đánh giá. Vui lòng thử lại.")
+          : ""}
+        onSubmit={(items) => {
+          if (reviewingOrderId) reviewMutation.mutate({ orderId: reviewingOrderId, items });
+        }}
+        onClose={() => {
+          if (reviewMutation.isPending) return;
+          setReviewingOrderId(null);
+          reviewMutation.reset();
+        }}
+      />
     </section>
   );
 }
@@ -229,6 +283,7 @@ function OrderRow({
   detailError,
   onRespondToProposal,
   onCancel,
+  onReview,
 }: {
   order: OrderHistoryItem;
   expanded: boolean;
@@ -238,6 +293,7 @@ function OrderRow({
   detailError: string;
   onRespondToProposal: (orderId: string) => void;
   onCancel: (orderId: string, orderCode: string) => void;
+  onReview: (orderId: string) => void;
 }) {
   const status = getStatus(order.currentStatus);
   const canCancel = ["1", "2", "3", "Pending", "WaitingCustomerDecision", "Confirmed"]
@@ -285,15 +341,17 @@ function OrderRow({
         <div className="mt-4 border-t border-slate-100 pt-4">
           {isDetailLoading ? <p className="text-sm text-muted">Đang tải chi tiết đơn hàng...</p> : null}
           {detailError ? <p role="alert" className="text-sm text-red-600">{detailError}</p> : null}
-          {detail ? <OrderDetailPanel detail={detail} /> : null}
+          {detail ? <OrderDetailPanel detail={detail} onReview={() => onReview(detail.orderId)} /> : null}
         </div>
       )}
     </article>
   );
 }
 
-function OrderDetailPanel({ detail }: { detail: OrderDetail }) {
+function OrderDetailPanel({ detail, onReview }: { detail: OrderDetail; onReview: () => void }) {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const isCompleted = ["7", "Completed"].includes(String(detail.currentStatus));
+  const reviewableItems = detail.items.filter((item) => !item.isRemoved && !item.isReviewed);
 
   return (
     <div className="space-y-4">
@@ -313,7 +371,14 @@ function OrderDetailPanel({ detail }: { detail: OrderDetail }) {
           <div key={item.orderItemId} className="flex items-center gap-3 py-3">
             {item.productImage && <img src={getImageUrl(item.productImage)} alt="" className="h-12 w-12 rounded-lg border border-slate-100 object-cover" />}
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-slate-800">{item.productName}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="truncate text-sm font-medium text-slate-800">{item.productName}</p>
+                {item.isReviewed && (
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                    Đã đánh giá
+                  </span>
+                )}
+              </div>
               <p className="mt-0.5 text-xs text-muted">{item.quantity} × {formatVnd(item.unitPrice)}</p>
               {item.isRemoved && item.removeReason && <p className="mt-1 text-xs text-amber-700">{item.removeReason}</p>}
             </div>
@@ -321,9 +386,34 @@ function OrderDetailPanel({ detail }: { detail: OrderDetail }) {
           </div>
         ))}
       </div>
+      {isCompleted && reviewableItems.length > 0 && (
+        <button
+          type="button"
+          onClick={onReview}
+          className="rounded-lg bg-orange-50 px-3 py-2 text-sm font-semibold text-orange-700 transition hover:bg-orange-100"
+        >
+          Đánh giá {reviewableItems.length} món
+        </button>
+      )}
+      {isCompleted && reviewableItems.length === 0 && detail.items.some((item) => !item.isRemoved) && (
+        <p className="text-sm font-medium text-emerald-700">Bạn đã đánh giá tất cả món trong đơn này.</p>
+      )}
 
       <div className="ml-auto max-w-sm space-y-1.5 text-sm">
+        <div className="flex justify-between gap-4 text-muted"><span>Tạm tính</span><span>{formatVnd(detail.subtotal)}</span></div>
         <div className="flex justify-between gap-4 text-muted"><span>Phí giao hàng</span><span>{formatVnd(detail.shippingFee)}</span></div>
+        {(detail.foodDiscountAmount ?? 0) > 0 && (
+          <div className="flex justify-between gap-4 font-medium text-emerald-600">
+            <span>Giảm tiền món{detail.voucherCode ? ` (${detail.voucherCode})` : ""}</span>
+            <span>-{formatVnd(detail.foodDiscountAmount ?? 0)}</span>
+          </div>
+        )}
+        {(detail.shippingDiscountAmount ?? 0) > 0 && (
+          <div className="flex justify-between gap-4 font-medium text-emerald-600">
+            <span>Giảm phí ship{detail.voucherCode ? ` (${detail.voucherCode})` : ""}</span>
+            <span>-{formatVnd(detail.shippingDiscountAmount ?? 0)}</span>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 font-semibold text-slate-900">
           <span>Tổng cộng</span>
           <div className="flex items-center gap-3">

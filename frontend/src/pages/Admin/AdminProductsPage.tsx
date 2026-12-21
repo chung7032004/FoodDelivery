@@ -1,7 +1,9 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { Pencil, Plus, Search, Trash2, ChartBarStacked, Download, Upload } from 'lucide-react';
+import { ChartBarStacked, Download, PackageOpen, Pencil, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
 import { RestaurantLayout } from '@/pages/Restaurant/RestaurantLayout';
 import { AdminModal } from '@/components/admin/AdminModal';
+import { EmptyState, LoadingState, PageHeader, Panel } from '@/components/admin/AdminUI';
+import { ConfirmationModal } from '@/components/modals/ConfirmationModal';
 import { categoryService, CategoryResponse } from '@/services/category.service';
 import { productService } from '@/services/product.service';
 import { restaurantService } from '@/services/restaurant.service';
@@ -9,6 +11,7 @@ import { ProductResponseDto } from '@/types/product';
 import { getImageUrl } from '@/utils/image';
 import { AdminLayout } from './AdminLayout';
 import Input, { type InputProps } from '@/components/ui/Input';
+import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 type ProductForm = {
   restaurantId: string;
@@ -65,6 +68,7 @@ export default function AdminProductsPage({ workspace = 'admin' }: AdminProducts
   const [restaurantName, setRestaurantName] = useState('');
   const [form, setForm] = useState<ProductForm>(emptyForm);
   const [editing, setEditing] = useState<ProductResponseDto | null>(null);
+  const [deletingProduct, setDeletingProduct] = useState<ProductResponseDto | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -254,13 +258,17 @@ export default function AdminProductsPage({ workspace = 'admin' }: AdminProducts
 
       if (editing) {
         await productService.update(editing.id, formData);
+        appToast.success(`Đã cập nhật món "${form.name.trim()}".`);
       } else {
         await productService.create(formData);
+        appToast.success(`Đã thêm món "${form.name.trim()}".`);
       }
       setShowForm(false);
       await load();
     } catch (submitError) {
-      setError(getErrorMessage(submitError, 'Không thể lưu thông tin sản phẩm.'));
+      const message = getApiErrorMessage(submitError, 'Không thể lưu thông tin sản phẩm.');
+      setError(message);
+      appToast.error(message);
     } finally {
       setSubmitting(false);
     }
@@ -270,20 +278,33 @@ export default function AdminProductsPage({ workspace = 'admin' }: AdminProducts
   async function toggle(product: ProductResponseDto) {
     try {
       await productService.toggle(product.id);
+      appToast.info(
+        product.isAvailable
+          ? `Đã tạm ẩn món "${product.name}".`
+          : `Đã mở bán lại món "${product.name}".`
+      );
       await load();
     } catch (toggleError) {
-      setError(getErrorMessage(toggleError, 'Không thể đổi trạng thái sản phẩm.'));
+      const message = getApiErrorMessage(toggleError, 'Không thể đổi trạng thái sản phẩm.');
+      setError(message);
+      appToast.error(message);
     }
   }
 
   // Xóa sản phẩm
-  async function remove(id: string) {
-    if (!window.confirm('Xóa sản phẩm này?')) return;
+  async function confirmRemove(product: ProductResponseDto) {
+    setSubmitting(true);
     try {
-      await productService.remove(id);
+      await productService.remove(product.id);
+      setDeletingProduct(null);
+      appToast.success(`Đã xóa món "${product.name}".`);
       await load();
     } catch (removeError) {
-      setError(getErrorMessage(removeError, 'Không thể xóa sản phẩm.'));
+      const message = getApiErrorMessage(removeError, 'Không thể xóa sản phẩm.');
+      setError(message);
+      appToast.error(message);
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -327,197 +348,240 @@ export default function AdminProductsPage({ workspace = 'admin' }: AdminProducts
         throw new Error(response.data.message ?? 'Không thể nhập thực đơn.');
       }
 
-      setNotice(
+      const importSummary =
         `Đã nhập ${response.data.data.importedCount} món ăn` +
         (response.data.data.createdCategoryCount > 0
           ? ` và tạo ${response.data.data.createdCategoryCount} danh mục mới.`
-          : '.')
-      );
+          : '.');
+      setNotice(importSummary);
+      appToast.success(importSummary);
       setImportFile(null);
       setImportRestaurantId('');
       setShowImport(false);
       await load();
     } catch (importError) {
-      setImportError(getErrorMessage(importError, 'Không thể nhập thực đơn từ file Excel.'));
+      const message = getApiErrorMessage(importError, 'Không thể nhập thực đơn từ file Excel.');
+      setImportError(message);
+      appToast.error(message);
     } finally {
       setSubmitting(false);
     }
   }
 
   const Layout = workspace === 'restaurant' ? RestaurantLayout : AdminLayout;
+  const isRestaurant = workspace === 'restaurant';
 
   return (
     <Layout>
-      {/* Header */}
-      <div className="mb-6 flex items-end justify-between gap-4">
-        <div>
-          <h2 className="font-display text-3xl font-bold">{workspace === 'restaurant' ? 'Thực đơn nhà hàng' : 'Sản phẩm'}</h2>
-          <p className="mt-1 text-sm text-muted">
-            {workspace === 'restaurant'
-              ? `Quản lý món ăn${restaurantName ? ` của ${restaurantName}` : ''}, giá bán và trạng thái hiển thị.`
-              : 'Quản lý món ăn, giá bán và trạng thái hiển thị.'}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => {
-              setError('');
-              setImportError('');
-              setImportFile(null);
-              setImportRestaurantId('');
-              setShowImport(true);
-            }}
-            disabled={workspace === 'restaurant' && !restaurantId}
-            className="flex items-center gap-2 rounded-xl border border-orange-500 px-4 py-2.5 text-sm font-bold text-orange-600 shadow-sm transition hover:bg-orange-50 disabled:opacity-50"
-          >
-            <Upload size={17} />
-            Nhập Excel
-          </button>
-          <button
-            onClick={() => openForm()}
-            disabled={workspace === 'restaurant' && !restaurantId}
-            className="flex items-center gap-2 rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-orange-600"
-          >
-            <Plus size={17} />
-            Thêm sản phẩm
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow={isRestaurant ? 'Cửa hàng & Thực đơn' : 'Thực đơn hệ thống'}
+        accent={isRestaurant ? 'sky' : 'orange'}
+        title={isRestaurant ? 'Thực đơn nhà hàng' : 'Quản lý Sản phẩm'}
+        description={
+          isRestaurant
+            ? `Quản lý món ăn${restaurantName ? ` của ${restaurantName}` : ''}, giá bán, giá vốn và trạng thái hiển thị.`
+            : 'Quản lý toàn bộ món ăn, giá bán, danh mục và trạng thái mở bán trên hệ thống.'
+        }
+        action={
+          <>
+            <button
+              type="button"
+              onClick={() => void load()}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+              Tải lại
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setImportError('');
+                setImportFile(null);
+                setImportRestaurantId('');
+                setShowImport(true);
+              }}
+              disabled={isRestaurant && !restaurantId}
+              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold shadow-xs transition disabled:opacity-50 ${
+                isRestaurant
+                  ? 'border-sky-300 bg-sky-50/50 text-sky-700 hover:bg-sky-100/70'
+                  : 'border-orange-300 bg-orange-50/50 text-orange-700 hover:bg-orange-100/70'
+              }`}
+            >
+              <Upload size={15} />
+              Nhập Excel
+            </button>
+            <button
+              type="button"
+              onClick={() => openForm()}
+              disabled={isRestaurant && !restaurantId}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-sm transition disabled:opacity-50 ${
+                isRestaurant
+                  ? 'bg-sky-600 shadow-sky-600/20 hover:bg-sky-700'
+                  : 'bg-orange-500 shadow-orange-500/20 hover:bg-orange-600'
+              }`}
+            >
+              <Plus size={16} />
+              Thêm món ăn
+            </button>
+          </>
+        }
+      />
 
       {notice && (
-        <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div role="status" className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           {notice}
         </div>
       )}
 
-      {/* Thanh bộ lọc và tìm kiếm */}
-      <div className="mb-4 flex flex-wrap gap-3">
-        <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm sản phẩm..."
-            leftIcon={<Search size={16} />}
-            size="sm"
-            containerClassName="w-full sm:w-56"
-            fullWidth
-          />
-        <select
-          value={categoryId}
-          onChange={(e) => setCategoryId(e.target.value)}
-          className="rounded-xl border border-border bg-surface px-3.5 py-2 text-sm text-foreground shadow-sm outline-none focus:border-orange-500"
-        >
-          <option value="">Tất cả danh mục</option>
-          {categories.map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* Thông báo lỗi */}
       {error && (
-        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           <span>{error}</span>
-          <button type="button" onClick={() => void load()} disabled={loading} className="font-semibold underline disabled:opacity-50">
+          <button type="button" onClick={() => void load()} disabled={loading} className="font-bold underline disabled:opacity-50">
             Thử tải lại
           </button>
         </div>
       )}
 
-      {/* Bảng dữ liệu sản phẩm */}
-      <div className="overflow-x-auto rounded-2xl border border-border bg-surface shadow-sm">
-        <table className="w-full min-w-[850px] text-left text-sm">
-          <thead>
-            <tr className="border-b border-border text-xs uppercase tracking-wider text-muted">
-              <th className="px-5 py-4">Ảnh</th>
-              <th className="px-5 py-4">Sản phẩm</th>
-              <th className="px-5 py-4">Danh mục</th>
-              <th className="px-5 py-4">Giá</th>
-              <th className="px-5 py-4">Trạng thái</th>
-              <th className="px-5 py-4 text-right">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={5} className="px-5 py-10 text-center text-muted">
-                  Đang tải dữ liệu...
-                </td>
-              </tr>
-            ) : items.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-5 py-10 text-center text-muted">
-                  Chưa có sản phẩm nào.
-                </td>
-              </tr>
-            ) : (
-              items.map((product) => (
-                <tr
-                  key={product.id}
-                  className="border-b border-border transition-colors last:border-0 hover:bg-orange-500/[.02]"
-                >
-                  <td className="px-5 py-4">
-                    <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                      {product.mainImageUrl ? (
-                        <img
-                          src={getImageUrl(product.mainImageUrl)}
-                          alt={product.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <ChartBarStacked size={18} className="text-slate-400" />
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-5 py-4">
-                    <p className="font-semibold text-foreground">{product.name}</p>
-                    <p className="mt-0.5 text-xs text-muted">
-                      {product.isFeatured ? (
-                        <span className="font-medium text-amber-600">★ Sản phẩm nổi bật</span>
-                      ) : (
-                        'Sản phẩm thường'
-                      )}
-                    </p>
-                  </td>
-                  <td className="px-5 py-4 text-muted">{product.categoryName || 'N/A'}</td>
-                  <td className="px-5 py-4 font-semibold text-foreground">
-                    {money.format(product.price)}
-                  </td>
-                  <td className="px-5 py-4">
-                    <button
-                      onClick={() => void toggle(product)}
-                      className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-                        product.isAvailable
-                          ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'
-                          : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-                      }`}
-                    >
-                      {product.isAvailable ? 'Đang bán' : 'Tạm ẩn'}
-                    </button>
-                  </td>
-                  <td className="px-5 py-4 text-right">
-                    <button
-                      onClick={() => openForm(product)}
-                      title="Sửa"
-                      className="mr-1 rounded-lg p-2 text-muted transition hover:bg-black/5 hover:text-orange-500"
-                    >
-                      <Pencil size={17} />
-                    </button>
-                    <button
-                      onClick={() => void remove(product.id)}
-                      title="Xóa"
-                      className="rounded-lg p-2 text-muted transition hover:bg-red-50 hover:text-red-500"
-                    >
-                      <Trash2 size={17} />
-                    </button>
-                  </td>
+      <Panel>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/50 p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm tên món ăn..."
+              leftIcon={<Search size={16} />}
+              size="sm"
+              containerClassName="w-full sm:w-64"
+              fullWidth
+            />
+            <select
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs outline-none focus:border-orange-500"
+            >
+              <option value="">Tất cả danh mục</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <span className="text-xs font-semibold text-slate-500">{items.length} sản phẩm</span>
+        </div>
+
+        {loading ? (
+          <LoadingState message="Đang tải danh sách sản phẩm..." />
+        ) : items.length === 0 ? (
+          <EmptyState
+            icon={PackageOpen}
+            title="Chưa có món ăn nào"
+            description="Bấm Thêm món ăn hoặc Nhập Excel để bắt đầu xây dựng thực đơn."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[850px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="px-5 py-3.5">Ảnh</th>
+                  <th className="px-5 py-3.5">Sản phẩm</th>
+                  <th className="px-5 py-3.5">Danh mục</th>
+                  <th className="px-5 py-3.5">Giá bán</th>
+                  <th className="px-5 py-3.5">Trạng thái</th>
+                  <th className="px-5 py-3.5 text-right">Thao tác</th>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {items.map((product) => (
+                  <tr key={product.id} className="transition-colors hover:bg-slate-50/70">
+                    <td className="px-5 py-3.5">
+                      <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                        {product.mainImageUrl ? (
+                          <img
+                            src={getImageUrl(product.mainImageUrl)}
+                            alt={product.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <ChartBarStacked size={18} className="text-slate-400" />
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <p className="font-semibold text-slate-900">{product.name}</p>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {product.isFeatured ? (
+                          <span className="font-semibold text-amber-600">★ Sản phẩm nổi bật</span>
+                        ) : (
+                          'Sản phẩm thường'
+                        )}
+                      </p>
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <span className="inline-flex rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+                        {product.categoryName || 'N/A'}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5 font-bold tabular-nums text-slate-900">
+                      {money.format(product.price)}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <button
+                        type="button"
+                        onClick={() => void toggle(product)}
+                        className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                          product.isAvailable
+                            ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70 hover:bg-emerald-100'
+                            : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                        }`}
+                      >
+                        {product.isAvailable ? 'Đang bán' : 'Tạm ẩn'}
+                      </button>
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openForm(product)}
+                          title="Sửa"
+                          className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-600"
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingProduct(product)}
+                          title="Xóa"
+                          className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+
+      <ConfirmationModal
+        open={Boolean(deletingProduct)}
+        title="Xóa sản phẩm?"
+        description={
+          deletingProduct ? `Bạn có chắc chắn muốn xóa món "${deletingProduct.name}" khỏi thực đơn?` : ''
+        }
+        confirmLabel="Xóa sản phẩm"
+        tone="danger"
+        isLoading={submitting}
+        onCancel={() => setDeletingProduct(null)}
+        onConfirm={() => {
+          if (deletingProduct) return confirmRemove(deletingProduct);
+        }}
+      />
 
       {/* Modal Thêm/Sửa */}
       <AdminModal

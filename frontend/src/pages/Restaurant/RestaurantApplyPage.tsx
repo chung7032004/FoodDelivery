@@ -9,7 +9,7 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import { accountService } from '@/services/account.service';
 import { restaurantService, type RestaurantApplication, type RestaurantRegistrationRequest } from '@/services/restaurant.service';
-import { toast } from 'sonner';
+import { appToast } from '@/utils/toast';
 
 function statusKind(status: number | string) {
   if (status === 1 || status === '1' || status === 'Approved') return 'approved';
@@ -56,7 +56,7 @@ export default function RestaurantApplyPage() {
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: ['my-restaurant-application'] });
       setError('');
-      toast.success(result.message ?? 'Đã gửi hồ sơ, vui lòng chờ admin duyệt.');
+      appToast.success(result.message ?? 'Đã gửi hồ sơ, vui lòng chờ admin duyệt.');
     },
     onError: (requestError) => setError(requestError instanceof Error ? requestError.message : 'Không thể gửi hồ sơ nhà hàng.'),
   });

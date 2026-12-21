@@ -1,10 +1,21 @@
-import { useEffect, useState } from 'react';
-import { Boxes, MessageSquare, ShoppingBag, Truck, Users } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Boxes,
+  MessageSquare,
+  MessageSquareWarning,
+  RefreshCw,
+  ShoppingBag,
+  Store,
+  Truck,
+  Users,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { AdminLayout } from './AdminLayout';
 import { adminService } from '@/services/admin.service';
 import { categoryService } from '@/services/category.service';
 import { productService } from '@/services/product.service';
+import { restaurantService } from '@/services/restaurant.service';
 import {
   LoadingState,
   PageHeader,
@@ -13,81 +24,141 @@ import {
   ProgressBar,
   StatCard,
 } from '@/components/admin/AdminUI';
-import type { DashboardStats } from '@/types';
+import { appToast, getApiErrorMessage } from '@/utils/toast';
+
+interface ExtendedDashboardStats {
+  users: number;
+  activeUsers: number;
+  orders: number;
+  completedOrders: number;
+  categories: number;
+  products: number;
+  pendingShippers: number;
+  pendingRestaurants: number;
+  pendingAppeals: number;
+  reviews: number;
+}
 
 export default function AdminDashboardPage() {
-  const [stats, setStats] = useState<DashboardStats>({
+  const [stats, setStats] = useState<ExtendedDashboardStats>({
     users: 0,
+    activeUsers: 0,
     orders: 0,
+    completedOrders: 0,
     categories: 0,
     products: 0,
     pendingShippers: 0,
+    pendingRestaurants: 0,
+    pendingAppeals: 0,
+    reviews: 0,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    async function fetchDashboardData() {
-      setLoading(true);
-      setError('');
-      try {
-        const [users, orders, categories, products, shippers] = await Promise.all([
-          adminService.getUsers({ page: 1, pageSize: 1 }),
-          adminService.getOrders({ page: 1, pageSize: 1 }),
-          categoryService.getAll({ page: 1, pageSize: 1 }),
-          productService.getAll({ page: 1, pageSize: 1 }),
-          adminService.getPendingShippers(1, 1),
-        ]);
+  const fetchDashboardData = useCallback(async (showToastOnError = false) => {
+    setLoading(true);
+    setError('');
+    try {
+      const [
+        users,
+        activeUsers,
+        orders,
+        completedOrders,
+        categories,
+        products,
+        shippers,
+        pendingRestaurants,
+        appeals,
+        reviews,
+      ] = await Promise.all([
+        adminService.getUsers({ page: 1, pageSize: 1 }),
+        adminService.getUsers({ isActive: true, page: 1, pageSize: 1 }),
+        adminService.getOrders({ page: 1, pageSize: 1 }),
+        adminService.getOrders({ status: 'Completed', page: 1, pageSize: 1 }),
+        categoryService.getAll({ page: 1, pageSize: 1 }),
+        productService.getAll({ page: 1, pageSize: 1 }),
+        adminService.getPendingShippers(1, 1),
+        restaurantService.getAdminRestaurants(1, 1, 0),
+        adminService.getRoleAppeals(),
+        adminService.getReviews({ page: 1, pageSize: 1 }),
+      ]);
 
-        setStats({
-          users: users?.meta?.totalCount || 0,
-          orders: orders?.meta?.totalCount || 0,
-          categories: categories?.data?.meta?.totalCount || 0,
-          products: products?.data?.meta?.totalCount || 0,
-          pendingShippers: shippers?.meta?.totalCount || 0,
-        });
-      } catch (err) {
-        console.error('Lỗi tải dữ liệu dashboard:', err);
-        setError('Không thể tải dữ liệu tổng quan. Vui lòng thử lại sau.');
-      } finally {
-        setLoading(false);
-      }
+      setStats({
+        users: users?.meta?.totalCount || 0,
+        activeUsers: activeUsers?.meta?.totalCount || 0,
+        orders: orders?.meta?.totalCount || 0,
+        completedOrders: completedOrders?.meta?.totalCount || 0,
+        categories: categories?.data?.meta?.totalCount || 0,
+        products: products?.data?.meta?.totalCount || 0,
+        pendingShippers: shippers?.meta?.totalCount || 0,
+        pendingRestaurants: pendingRestaurants?.meta?.totalCount || 0,
+        pendingAppeals: Array.isArray(appeals) ? appeals.length : 0,
+        reviews: reviews?.meta?.totalCount || 0,
+      });
+    } catch (err) {
+      const message = getApiErrorMessage(err, 'Không thể tải dữ liệu tổng quan. Vui lòng thử lại sau.');
+      setError(message);
+      if (showToastOnError) appToast.error(message);
+    } finally {
+      setLoading(false);
     }
-
-    void fetchDashboardData();
   }, []);
+
+  useEffect(() => {
+    void fetchDashboardData(false);
+  }, [fetchDashboardData]);
+
+  const activeUserRate = stats.users > 0 ? Math.round((stats.activeUsers / stats.users) * 100) : 0;
+  const completedOrderRate = stats.orders > 0 ? Math.round((stats.completedOrders / stats.orders) * 100) : 0;
+  const totalPendingTasks = stats.pendingShippers + stats.pendingRestaurants + stats.pendingAppeals;
 
   return (
     <AdminLayout>
       <PageHeader
         eyebrow="Tổng quan hệ thống"
         title="Bảng điều hành EatRush"
-        description="Theo dõi sức khỏe nền tảng, nội dung thực đơn và các hoạt động cần xử lý trong ngày."
+        description="Theo dõi chỉ số nền tảng, hồ sơ đối tác chờ duyệt và các tác vụ cần xử lý ngay."
         action={
-          <span className="rounded-lg border border-border bg-surface px-3 py-2 text-xs font-semibold text-muted shadow-sm">
-            Cập nhật trực tiếp
-          </span>
+          <button
+            type="button"
+            onClick={() => void fetchDashboardData(true)}
+            disabled={loading}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:border-orange-300 hover:text-orange-700 disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+            Làm mới
+          </button>
         }
       />
 
       {error && (
-        <p className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
-          {error}
-        </p>
+        <div
+          role="alert"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void fetchDashboardData(true)}
+            className="font-bold underline"
+          >
+            Thử lại
+          </button>
+        </div>
       )}
 
       {loading ? (
         <Panel>
-          <LoadingState />
+          <LoadingState message="Đang tổng hợp dữ liệu hệ thống..." />
         </Panel>
       ) : (
         <>
-          {/* Stat Cards Grid */}
+          {/* Stat Cards */}
           <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               label="Tài khoản"
               value={stats.users}
-              detail="Tổng người dùng trong hệ thống"
+              detail={`${stats.activeUsers} tài khoản đang hoạt động`}
               icon={Users}
               tone="blue"
               href="/admin/users"
@@ -95,110 +166,140 @@ export default function AdminDashboardPage() {
             <StatCard
               label="Đơn hàng"
               value={stats.orders}
-              detail="Tổng đơn hàng đã ghi nhận"
+              detail={`${stats.completedOrders} đơn đã giao hoàn tất`}
               icon={ShoppingBag}
               tone="orange"
               href="/admin/orders"
             />
             <StatCard
-              label="Danh mục"
-              value={stats.categories}
-              detail="Nhóm món đang được quản lý"
-              icon={Boxes}
-              tone="purple"
-              href="/admin/categories"
-            />
-            <StatCard
               label="Sản phẩm"
               value={stats.products}
-              detail="Món ăn trong toàn hệ thống"
-              icon={ShoppingBag}
+              detail={`Thuộc ${stats.categories} danh mục hệ thống`}
+              icon={Boxes}
               tone="green"
               href="/admin/products"
             />
+            <StatCard
+              label="Cần duyệt ngay"
+              value={totalPendingTasks}
+              detail={`${stats.pendingRestaurants} nhà hàng · ${stats.pendingShippers} shipper · ${stats.pendingAppeals} khiếu nại`}
+              icon={Store}
+              tone={totalPendingTasks > 0 ? 'amber' : 'purple'}
+              href={
+                stats.pendingRestaurants > 0
+                  ? '/admin/restaurants'
+                  : stats.pendingShippers > 0
+                    ? '/admin/shippers'
+                    : '/admin/role-appeals'
+              }
+            />
           </div>
 
-          {/* Middle Layout: Work Center & Operational Status */}
-          <div className="grid gap-6 xl:grid-cols-[1.4fr_0.9fr]">
+          {/* Middle Row */}
+          <div className="grid gap-6 xl:grid-cols-[1.35fr_0.95fr]">
             <Panel
-              title="Trung tâm công việc"
-              subtitle="Các khu vực quản trị chính"
-              action={<PanelLink to="/admin/users">Mở quản lý</PanelLink>}
+              title="Hàng đợi cần xử lý"
+              subtitle="Ưu tiên duyệt hồ sơ đối tác và phản hồi khiếu nại"
             >
-              <div className="grid gap-3 p-5 sm:grid-cols-2">
+              <div className="divide-y divide-slate-100">
+                <QueueRow
+                  icon={Store}
+                  label="Hồ sơ nhà hàng chờ duyệt"
+                  count={stats.pendingRestaurants}
+                  highlight={stats.pendingRestaurants > 0}
+                  to="/admin/restaurants"
+                />
+                <QueueRow
+                  icon={Truck}
+                  label="Hồ sơ shipper chờ duyệt"
+                  count={stats.pendingShippers}
+                  highlight={stats.pendingShippers > 0}
+                  to="/admin/shippers"
+                />
+                <QueueRow
+                  icon={MessageSquareWarning}
+                  label="Khiếu nại thu hồi quyền"
+                  count={stats.pendingAppeals}
+                  highlight={stats.pendingAppeals > 0}
+                  to="/admin/role-appeals"
+                />
+                <QueueRow
+                  icon={MessageSquare}
+                  label="Đánh giá món ăn toàn hệ thống"
+                  count={stats.reviews}
+                  highlight={false}
+                  to="/admin/reviews"
+                />
+              </div>
+            </Panel>
+
+            <Panel
+              title="Chỉ số vận hành thực tế"
+              subtitle="Tính trực tiếp từ dữ liệu hệ thống"
+            >
+              <div className="space-y-5 p-5">
+                <ProgressBar
+                  label={`Tài khoản đang hoạt động (${stats.activeUsers}/${stats.users})`}
+                  value={activeUserRate}
+                  color="bg-sky-500"
+                />
+                <ProgressBar
+                  label={`Tỷ lệ đơn hoàn tất (${stats.completedOrders}/${stats.orders})`}
+                  value={completedOrderRate}
+                  color="bg-emerald-500"
+                />
+                <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-4 text-xs leading-relaxed text-slate-600">
+                  {totalPendingTasks > 0 ? (
+                    <>
+                      Hiện có <strong className="text-orange-600">{totalPendingTasks}</strong> yêu cầu
+                      đang chờ quản trị viên xét duyệt. Hãy kiểm tra các hàng đợi bên cạnh để xử lý kịp thời.
+                    </>
+                  ) : (
+                    <>
+                      Tất cả hồ sơ nhà hàng, shipper và khiếu nại quyền hiện đã được xử lý xong.
+                    </>
+                  )}
+                </div>
+              </div>
+            </Panel>
+          </div>
+
+          {/* Quick Workspaces */}
+          <div className="mt-6">
+            <Panel
+              title="Khu vực quản lý nhanh"
+              subtitle="Truy cập nhanh các phân hệ quản trị thường dùng"
+              action={<PanelLink to="/admin/orders">Xem đơn hàng</PanelLink>}
+            >
+              <div className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-4">
                 <WorkItem
                   icon={Users}
-                  title="Tài khoản & phân quyền"
+                  title="Tài khoản & Quyền"
                   value={`${stats.users} tài khoản`}
                   to="/admin/users"
-                  color="text-sky-600 bg-sky-500/10"
+                  color="bg-sky-50 text-sky-600"
                 />
                 <WorkItem
                   icon={Boxes}
                   title="Danh mục món ăn"
                   value={`${stats.categories} danh mục`}
                   to="/admin/categories"
-                  color="text-violet-600 bg-violet-500/10"
+                  color="bg-violet-50 text-violet-600"
                 />
                 <WorkItem
                   icon={ShoppingBag}
-                  title="Sản phẩm & thực đơn"
-                  value={`${stats.products} sản phẩm`}
+                  title="Sản phẩm & Thực đơn"
+                  value={`${stats.products} món ăn`}
                   to="/admin/products"
-                  color="text-emerald-600 bg-emerald-500/10"
+                  color="bg-emerald-50 text-emerald-600"
                 />
                 <WorkItem
-                  icon={Truck}
-                  title="Hồ sơ shipper"
-                  value={`${stats.pendingShippers} hồ sơ chờ duyệt`}
-                  to="/admin/shippers"
-                  color="text-orange-600 bg-orange-500/10"
+                  icon={Store}
+                  title="Đối tác nhà hàng"
+                  value={`${stats.pendingRestaurants} chờ duyệt`}
+                  to="/admin/restaurants"
+                  color="bg-orange-50 text-orange-600"
                 />
-              </div>
-            </Panel>
-
-            <Panel title="Tình trạng vận hành" subtitle="Chỉ số cần theo dõi">
-              <div className="space-y-6 p-5">
-                <ProgressBar label="Tài khoản đang hoạt động" value={94} color="bg-sky-500" />
-                <ProgressBar label="Đơn hàng hoàn tất" value={86} color="bg-emerald-500" />
-                <ProgressBar label="Sản phẩm đang bán" value={78} color="bg-orange-500" />
-                <div className="border-t border-border pt-4 text-xs text-muted">
-                  <span className="font-bold text-foreground">{stats.pendingShippers}</span> hồ sơ
-                  shipper đang chờ admin xử lý.
-                </div>
-              </div>
-            </Panel>
-          </div>
-
-          {/* Bottom Layout: Action Queue & Quick Links */}
-          <div className="mt-6 grid gap-6 lg:grid-cols-2">
-            <Panel title="Cần xử lý" subtitle="Các hàng đợi đang mở">
-              <QueueRow
-                icon={Truck}
-                label="Hồ sơ shipper chờ duyệt"
-                count={stats.pendingShippers}
-                to="/admin/shippers"
-              />
-              <QueueRow
-                icon={MessageSquare}
-                label="Đánh giá cần kiểm duyệt"
-                count="Xem danh sách"
-                to="/admin/reviews"
-              />
-              <QueueRow
-                icon={ShoppingBag}
-                label="Đơn hàng toàn hệ thống"
-                count={stats.orders}
-                to="/admin/orders"
-              />
-            </Panel>
-
-            <Panel title="Truy cập nhanh" subtitle="Thao tác thường dùng">
-              <div className="grid grid-cols-2 gap-3 p-5">
-                <QuickLink title="Thêm danh mục" to="/admin/categories" />
-                <QuickLink title="Thêm sản phẩm" to="/admin/products" />
-                <QuickLink title="Duyệt shipper" to="/admin/shippers" />
-                <QuickLink title="Kiểm tra đánh giá" to="/admin/reviews" />
               </div>
             </Panel>
           </div>
@@ -208,70 +309,70 @@ export default function AdminDashboardPage() {
   );
 }
 
-/* --- Sub-components --- */
-
-interface WorkItemProps {
+function WorkItem({
+  icon: Icon,
+  title,
+  value,
+  to,
+  color,
+}: {
   icon: LucideIcon;
   title: string;
   value: string;
   to: string;
   color: string;
-}
-
-function WorkItem({ icon: Icon, title, value, to, color }: WorkItemProps) {
+}) {
   return (
-    <a
-      href={to}
-      className="flex items-center gap-3 rounded-xl border border-border p-4 transition-all duration-200 hover:border-orange-500/40 hover:bg-orange-500/[.02] hover:shadow-sm"
+    <Link
+      to={to}
+      className="flex items-center gap-3.5 rounded-xl border border-slate-200/80 bg-white p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-orange-300 hover:shadow-sm"
     >
-      <span className={`rounded-lg p-2.5 ${color}`}>
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${color}`}>
         <Icon size={19} />
       </span>
-      <span>
-        <span className="block text-sm font-bold">{title}</span>
-        <span className="mt-1 block text-xs text-muted">{value}</span>
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-bold text-slate-900">{title}</span>
+        <span className="mt-0.5 block text-xs text-slate-500">{value}</span>
       </span>
-    </a>
+    </Link>
   );
 }
 
-interface QueueRowProps {
+function QueueRow({
+  icon: Icon,
+  label,
+  count,
+  highlight,
+  to,
+}: {
   icon: LucideIcon;
   label: string;
-  count: string | number;
+  count: number;
+  highlight: boolean;
   to: string;
-}
-
-function QueueRow({ icon: Icon, label, count, to }: QueueRowProps) {
+}) {
   return (
-    <a
-      href={to}
-      className="flex items-center justify-between border-b border-border px-5 py-4 transition-colors last:border-0 hover:bg-black/[.02]"
+    <Link
+      to={to}
+      className="flex items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-slate-50"
     >
-      <span className="flex items-center gap-3 text-sm font-semibold">
-        <Icon size={18} className="text-orange-500" />
+      <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
+        <span
+          className={`flex h-9 w-9 items-center justify-center rounded-xl ${
+            highlight ? 'bg-amber-50 text-amber-600' : 'bg-slate-100 text-slate-500'
+          }`}
+        >
+          <Icon size={17} />
+        </span>
         {label}
       </span>
-      <span className="rounded-md bg-orange-50 px-2.5 py-1 text-xs font-bold text-orange-600">
+      <span
+        className={`rounded-full px-3 py-1 text-xs font-bold tabular-nums ${
+          highlight ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+        }`}
+      >
         {count}
       </span>
-    </a>
-  );
-}
-
-interface QuickLinkProps {
-  title: string;
-  to: string;
-}
-
-function QuickLink({ title, to }: QuickLinkProps) {
-  return (
-    <a
-      href={to}
-      className="rounded-xl border border-border p-4 text-sm font-bold transition-all duration-200 hover:border-orange-500/50 hover:text-orange-600 hover:shadow-sm"
-    >
-      {title}
-      <span className="mt-2 block text-xs font-normal text-muted">Mở ngay →</span>
-    </a>
+    </Link>
   );
 }

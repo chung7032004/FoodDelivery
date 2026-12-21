@@ -30,6 +30,7 @@ public class OrderService :IOrderService
     private readonly IPaymentGatewayResolver _paymentGatewayResolver;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IWalletService _walletService;
+    private readonly IVoucherService? _voucherService;
     private readonly IUnitOfWork _unitOfWork;
     public OrderService (
         IProductRepository productRepo,
@@ -47,7 +48,8 @@ public class OrderService :IOrderService
         IPaymentGatewayResolver paymentGatewayResolver,
         IWalletService walletService,
         IHttpContextAccessor httpContextAccessor,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IVoucherService? voucherService = null)
     {
         _productRepository = productRepo;
         _orderRepository = orderRepo;
@@ -65,6 +67,7 @@ public class OrderService :IOrderService
         _paymentGatewayResolver = paymentGatewayResolver;
         _walletService = walletService;
         _httpContextAccessor = httpContextAccessor;
+        _voucherService = voucherService;
     }
 
     private async Task NotifyRestaurantUsersAsync(Guid restaurantId, NotificationRequest request)
@@ -198,6 +201,11 @@ public class OrderService :IOrderService
 
         try
         {
+            if (next == OrderStatus.Cancelled && _voucherService is not null)
+            {
+                await _voucherService.ReleaseForOrderAsync(order.Id);
+            }
+
             if (next == OrderStatus.Cancelled && order.OrderDetail.PaymentStatus == PaymentStatus.Paid)
             {
                 order.OrderDetail.PaymentStatus = PaymentStatus.Refunded;
@@ -291,7 +299,8 @@ public class OrderService :IOrderService
             item,
             request.Note,
             request.ShippingService,
-            request.PaymentMethod);
+            request.PaymentMethod,
+            request.VoucherCode);
 
     }
     public async Task<Result<CreateOrderResponseDto>> CheckoutAsync(Guid customerId,CheckoutRequestDto request)
@@ -340,7 +349,8 @@ public class OrderService :IOrderService
             items,
             request.Note,
             request.ShippingService,
-            request.PaymentMethod);
+            request.PaymentMethod,
+            request.VoucherCode);
         if (result.IsSuccess)
         {
             await _cartItemRepository.DeleteRangeAsync(cartItems);
@@ -395,7 +405,8 @@ public class OrderService :IOrderService
         List<CreateOrderItemDto> items,
         string? note,
         string shippingService,
-        PaymentMethod paymentMethod)
+        PaymentMethod paymentMethod,
+        string? voucherCode = null)
     {
         if(!_paymentGatewayResolver.IsSupported(paymentMethod))
         {
@@ -423,14 +434,15 @@ public class OrderService :IOrderService
             return HttpErrors.InternalServerError<CreateOrderResponseDto>("SHIPPING_FEE_ERROR", "Không nhận được dữ liệu phí vận chuyển");
         var estimatedDeliveryTime = DateTime.UtcNow.AddMinutes(
             est.Data.Route.DurationMinutes + 10 + Math.Max(0, items.Count - 1) * 2);
+
         var order = new Order()
         {
             CustomerId = customerId,
             Note = note,
             RestaurantId = restaurantId,
             Subtotal = subtotal,
-            TotalAmount = subtotal + est.Data.Fee,
             ShippingFee = est.Data.Fee,
+            TotalAmount = subtotal + est.Data.Fee,
             CreatedAt = DateTime.UtcNow,
             OrderCode = GenerateOrderCode(),
             ReceiverName = address.ReceiverName,
@@ -467,6 +479,44 @@ public class OrderService :IOrderService
           Note = "Bạn đã tạo đơn hàng."
 
         });
+
+        await using var transaction = !string.IsNullOrWhiteSpace(voucherCode)
+            ? await _unitOfWork.BeginTransactionIfNotExistsAsync()
+            : null;
+
+        if (!string.IsNullOrWhiteSpace(voucherCode))
+        {
+            if (_voucherService is null)
+            {
+                if (transaction is not null) await transaction.RollbackAsync();
+                return HttpErrors.BadRequest<CreateOrderResponseDto>("VOUCHER_UNAVAILABLE", "Hệ thống khuyến mãi chưa sẵn sàng.");
+            }
+
+            var applied = await _voucherService.ReserveAndApplyForOrderAsync(
+                customerId,
+                order.Id,
+                voucherCode,
+                restaurantId,
+                subtotal,
+                est.Data.Fee);
+            if (!applied.IsSuccess || applied.Data is null)
+            {
+                if (transaction is not null) await transaction.RollbackAsync();
+                return Result<CreateOrderResponseDto>.Failure(
+                    applied.ErrorCode ?? "VOUCHER_INVALID",
+                    applied.Message ?? "Không thể áp dụng mã khuyến mãi.",
+                    applied.StatusCode);
+            }
+
+            order.VoucherId = applied.Data.VoucherId;
+            order.VoucherCode = applied.Data.VoucherCode;
+            order.FoodDiscountAmount = applied.Data.FoodDiscountAmount;
+            order.ShippingDiscountAmount = applied.Data.ShippingDiscountAmount;
+            order.TotalAmount = Math.Max(
+                0m,
+                (order.Subtotal - order.FoodDiscountAmount) + (order.ShippingFee - order.ShippingDiscountAmount));
+        }
+
         string? paymentUrl = null;
         var gateway = _paymentGatewayResolver.GetGateway(paymentMethod);
         if(_httpContextAccessor.HttpContext != null)
@@ -475,6 +525,8 @@ public class OrderService :IOrderService
         }
         await _orderRepository.AddAsync(order);
         await _unitOfWork.SaveChangesAsync();
+        if (transaction is not null)
+            await transaction.CommitAsync();
 
         try
     {
@@ -515,6 +567,9 @@ public class OrderService :IOrderService
             OrderId = order.Id,
             Status = order.OrderDetail.Status,
             Subtotal = order.Subtotal,
+            FoodDiscountAmount = order.FoodDiscountAmount,
+            ShippingDiscountAmount = order.ShippingDiscountAmount,
+            VoucherCode = order.VoucherCode,
             TotalAmount = order.TotalAmount,
             ShippingFee = order.ShippingFee,
             EstimatedDeliveryTime = estimatedDeliveryTime,
@@ -580,6 +635,9 @@ public class OrderService :IOrderService
                 CurrentStatus =order.OrderDetail.Status,
                 CancelReason = order.OrderDetail.CancelReason,
                 Subtotal = order.Subtotal,
+                FoodDiscountAmount = order.FoodDiscountAmount,
+                ShippingDiscountAmount = order.ShippingDiscountAmount,
+                VoucherCode = order.VoucherCode,
                 TotalAmount = order.TotalAmount,
             };
         foreach(var item in order.OrderItems)
@@ -594,6 +652,7 @@ public class OrderService :IOrderService
                 UnitPrice = item.UnitPrice,
                 TotalPrice = item.UnitPrice * item.Quantity,
                 IsRemoved = item.IsRemoved,
+                IsReviewed = item.Review != null,
                 RemoveReason = item.RemoveReason ?? string.Empty,
             });
         }
@@ -723,7 +782,11 @@ public class OrderService :IOrderService
 
             // Còn món → Confirmed
             order.Subtotal = order.OrderItems.Sum(oi => oi.Quantity * oi.UnitPrice);
-            order.TotalAmount = order.Subtotal + order.ShippingFee;
+            if (_voucherService is not null)
+                await _voucherService.RecalculateForOrderAsync(order);
+            order.TotalAmount = Math.Max(
+                0m,
+                (order.Subtotal - order.FoodDiscountAmount) + (order.ShippingFee - order.ShippingDiscountAmount));
 
             return await ApplyTransitionAsync(
                 order,

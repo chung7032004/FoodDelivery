@@ -36,7 +36,7 @@ Hệ thống hỗ trợ toàn diện 4 nhóm tác nhân: **Khách hàng (Custome
 * **Pipeline / Decorator Pattern - Tính phụ phí động (`SurchargePipeline.cs`)**:
   Tự động áp dụng phụ phí giờ cao điểm (`PeakHourSurcharge`), phụ phí ban đêm (`NightSurcharge`), hoặc miễn phí giao hàng (`FreeShipOverAmountSurcharge`).
 * **Proxy / Cache-Aside Pattern - Định tuyến lộ trình (`CachedRoutingService.cs`)**:
-  Tích hợp bản đồ OpenRouteService tính khoảng cách thực tế, có MemoryCache / Redis cache tọa độ và cơ chế tự động Fallback bằng công thức Haversine ($\times 1.33$) khi API bản đồ gặp sự cố.
+  Tích hợp bản đồ OpenRouteService tính khoảng cách thực tế, dùng MemoryCache để cache tọa độ và tự động fallback bằng công thức Haversine ($\times 1.33$) khi API bản đồ gặp sự cố.
 * **Dynamic Permission-based & Role-based Access Control (RBAC)**:
   Phân quyền động theo từng chức năng (`PermissionHandler`, `PermissionPolicyProvider`), hỗ trợ tạm khóa vai trò (`UserRoleRestriction`) và quy trình gửi khiếu nại mở lại vai trò (`RoleAppeals`).
 * **Realtime Event-Driven Communication**:
@@ -50,7 +50,7 @@ Hệ thống hỗ trợ toàn diện 4 nhóm tác nhân: **Khách hàng (Custome
 * **Nền tảng**: .NET 8 (ASP.NET Core Web API)
 * **ORM & Database**: Entity Framework Core 8, PostgreSQL (Npgsql)
 * **Xác thực & Bảo mật**: JWT Bearer Tokens, Refresh Token, BCrypt, OTP Email (MailKit/MimeKit)
-* **Real-time & Caching**: SignalR, MemoryCache, Redis (`StackExchange.Redis`)
+* **Real-time & Caching**: SignalR, MemoryCache
 * **Kiểm thử**: xUnit, Moq, Microsoft.Data.Sqlite In-Memory
 * **Tài liệu API**: Swagger / OpenAPI (Swashbuckle)
 
@@ -150,7 +150,6 @@ FoodDelivery/
 * **.NET SDK**: Phiên bản `8.0` trở lên ([Tải tại đây](https://dotnet.microsoft.com/download/dotnet/8.0))
 * **Node.js**: Phiên bản `18.x` hoặc `20.x` ([Tải tại đây](https://nodejs.org/))
 * **Cơ sở dữ liệu**: PostgreSQL `14+`
-* *(Tùy chọn)* Redis Server (nếu muốn dùng Distributed Caching)
 
 ---
 
@@ -180,9 +179,6 @@ Mở file `backend/appsettings.json` và cập nhật thông tin chuỗi kết n
     "Password": "your-app-password",
     "Host": "smtp.gmail.com",
     "Port": 587
-  },
-  "Redis": {
-    "ConnectionString": "localhost:6379"
   },
   "Ors": {
     "ApiKey": "YOUR_OPENROUTESERVICE_API_KEY",

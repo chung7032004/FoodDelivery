@@ -8,7 +8,7 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import { accountService } from '@/services/account.service';
 import { shipperService, type ApplyShipperRequest, type ShipperApplicationStatus } from '@/services/shipper.service';
-import { toast } from 'sonner';
+import { appToast } from '@/utils/toast';
 
 const VEHICLE_TYPES = ['Xe máy', 'Ô tô', 'Xe đạp điện', 'Khác'];
 
@@ -63,7 +63,7 @@ export default function ShipperApplyPage() {
       setFormError('');
       setAcceptedAccuracy(false);
       await queryClient.invalidateQueries({ queryKey: ['my-shipper-application'] });
-      toast.success(result.message ?? 'Đã gửi hồ sơ đăng ký.');
+      appToast.success(result.message ?? 'Đã gửi hồ sơ đăng ký.');
     },
     onError: (error) => setFormError(error instanceof Error ? error.message : 'Không thể gửi hồ sơ.'),
   });

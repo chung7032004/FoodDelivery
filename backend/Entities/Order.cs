@@ -10,8 +10,13 @@ namespace FoodDelivery.Entities
         public string ReceiverName {get; set;} = string.Empty;
         public string ReceiverPhone {get; set;} = string.Empty;
         public decimal Subtotal { get; set; }
+        public decimal FoodDiscountAmount { get; set; }
+        public decimal ShippingDiscountAmount { get; set; }
         public decimal TotalAmount {get; set;}
         public decimal ShippingFee {get; set;} 
+        public Guid? VoucherId { get; set; }
+        public string? VoucherCode { get; set; }
+        public virtual Voucher? Voucher { get; set; }
         public string? Note {get; set;}
         public DateTime CreatedAt{get; set;} = DateTime.Now;
         public DateTime? UpdatedAt{get; set;}

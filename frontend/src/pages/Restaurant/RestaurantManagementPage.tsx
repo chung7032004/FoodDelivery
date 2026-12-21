@@ -1,14 +1,15 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, Clock3, MapPin, Pencil, Phone, Power, RefreshCw, Store, TrendingUp } from 'lucide-react';
+import { BarChart3, ChevronRight, ClipboardList, Clock3, MapPin, PackageOpen, Pencil, Phone, Power, RefreshCw, Store, TrendingUp } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AdminModal } from '@/components/admin/AdminModal';
 import { AddressMapPicker } from '@/components/account/AddressMapPicker';
 import { RestaurantLayout } from './RestaurantLayout';
-import { PageHeader, Panel } from '@/components/admin/AdminUI';
+import { LoadingState, PageHeader, Panel } from '@/components/admin/AdminUI';
 import Input, { type InputProps } from '@/components/ui/Input';
 import { RestaurantProfile, restaurantService } from '@/services/restaurant.service';
 import { staffService, type RestaurantAnalytics } from '@/services/staff.service';
+import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 const emptyProfile: Omit<RestaurantProfile, 'id' | 'isOpen' | 'closingMessage'> = {
   name: '',
@@ -124,9 +125,12 @@ export default function RestaurantManagementPage() {
         throw new Error('Không thể cập nhật thông tin nhà hàng.');
       }
       setEditOpen(false);
+      appToast.success('Đã cập nhật thông tin nhà hàng.');
       await loadProfile();
     } catch (updateError) {
-      setEditError(getErrorMessage(updateError));
+      const message = getApiErrorMessage(updateError, 'Không thể cập nhật thông tin nhà hàng.');
+      setEditError(message);
+      appToast.error(message);
     } finally {
       setSaving(false);
     }
@@ -140,12 +144,16 @@ export default function RestaurantManagementPage() {
       if (profile?.isOpen) {
         await restaurantService.close(closeMessage);
         setCloseOpen(false);
+        appToast.info('Nhà hàng đã tạm đóng nhận đơn.');
       } else {
         await restaurantService.open();
+        appToast.success('Nhà hàng đã mở cửa nhận đơn.');
       }
       await loadProfile();
     } catch (statusError) {
-      setError(getErrorMessage(statusError));
+      const message = getApiErrorMessage(statusError, 'Không thể cập nhật trạng thái nhận đơn.');
+      setError(message);
+      appToast.error(message);
     } finally {
       setSaving(false);
     }
@@ -155,28 +163,41 @@ export default function RestaurantManagementPage() {
     <RestaurantLayout>
       <PageHeader
         eyebrow="Không gian nhà hàng"
+        accent="sky"
         title="Quản lý nhà hàng"
-        description="Cập nhật thông tin, giờ hoạt động và trạng thái nhận đơn của nhà hàng."
+        description="Cập nhật thông tin, theo dõi doanh thu, giờ hoạt động và trạng thái nhận đơn."
         action={
-          <button
-            onClick={() => {
-              setEditError('');
-              setEditOpen(true);
-            }}
-            disabled={!profile || loading}
-            className="flex items-center gap-2 rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-orange-600 disabled:opacity-50"
-          >
-            <Pencil size={17} />
-            Chỉnh sửa
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => void loadProfile()}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:border-sky-300 hover:text-sky-700 disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+              Tải lại
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditError('');
+                setEditOpen(true);
+              }}
+              disabled={!profile || loading}
+              className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-sky-600/20 transition hover:bg-sky-700 disabled:opacity-50"
+            >
+              <Pencil size={15} />
+              Chỉnh sửa quán
+            </button>
+          </>
         }
       />
 
       {error && (
-        <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 shadow-sm">
+        <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           <span>{error}</span>
-          <button type="button" onClick={() => void loadProfile()} disabled={loading} className="inline-flex items-center gap-2 font-semibold hover:text-red-900 disabled:opacity-50">
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+          <button type="button" onClick={() => void loadProfile()} disabled={loading} className="inline-flex items-center gap-2 font-bold underline disabled:opacity-50">
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             Tải lại
           </button>
         </div>
@@ -184,9 +205,7 @@ export default function RestaurantManagementPage() {
 
       {loading ? (
         <Panel>
-          <div className="p-10 text-center text-sm text-muted">
-            Đang tải thông tin nhà hàng...
-          </div>
+          <LoadingState message="Đang tải thông tin nhà hàng..." />
         </Panel>
       ) : (
         profile && (
@@ -200,14 +219,30 @@ export default function RestaurantManagementPage() {
 
             <RestaurantOverview />
 
-            <div className="mb-6 grid gap-3 sm:grid-cols-2">
-              <Link to="/restaurant/menu" className="rounded-2xl border border-sky-200 bg-white p-5 transition hover:border-sky-400 hover:shadow-sm">
-                <p className="font-semibold text-slate-900">Quản lý thực đơn</p>
-                <p className="mt-1 text-sm text-slate-500">Thêm, sửa, ẩn hoặc xóa món của nhà hàng.</p>
+            <div className="mb-6 grid gap-4 sm:grid-cols-2">
+              <Link to="/restaurant/orders" className="group flex items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-md">
+                <div className="flex items-center gap-3.5">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600 ring-1 ring-sky-100">
+                    <ClipboardList size={20} />
+                  </span>
+                  <div>
+                    <p className="font-display text-base font-bold text-slate-900">Quản lý đơn hàng</p>
+                    <p className="mt-0.5 text-xs text-slate-500">Xác nhận, chế biến và bàn giao đơn cho shipper.</p>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-sky-600" />
               </Link>
-              <Link to="/restaurant/orders" className="rounded-2xl border border-sky-200 bg-white p-5 transition hover:border-sky-400 hover:shadow-sm">
-                <p className="font-semibold text-slate-900">Quản lý đơn hàng</p>
-                <p className="mt-1 text-sm text-slate-500">Theo dõi và xử lý đơn khách đặt từ nhà hàng.</p>
+              <Link to="/restaurant/menu" className="group flex items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-md">
+                <div className="flex items-center gap-3.5">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600 ring-1 ring-orange-100">
+                    <PackageOpen size={20} />
+                  </span>
+                  <div>
+                    <p className="font-display text-base font-bold text-slate-900">Quản lý thực đơn</p>
+                    <p className="mt-0.5 text-xs text-slate-500">Thêm, sửa, nhập Excel hoặc bật/tắt món của quán.</p>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-sky-600" />
               </Link>
             </div>
 
