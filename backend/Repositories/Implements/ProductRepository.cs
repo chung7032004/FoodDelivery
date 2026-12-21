@@ -19,8 +19,10 @@ namespace FoodDelivery.Repositories.Implementations
         {
             var query = _context.Products
                 .AsNoTracking()
-                .Include(p=>p.Category)
-                .Include(p=>p.ProductImages)
+                .Include(p => p.Category)
+                .Include(p => p.Restaurant)
+                .Include(p => p.ProductImages)
+                .Include(p => p.Reviews.Where(r => !r.IsHidden))
                 .Where(p => p.Restaurant != null && p.Restaurant.ApplicationStatus == RestaurantApplicationStatus.Approved)
                 .AsQueryable();
             if (categoryId.HasValue)

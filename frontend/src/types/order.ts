@@ -7,6 +7,7 @@ export interface CheckoutRequest {
   cartItemIds: string[];
   shippingService: ShippingService;
   paymentMethod: PaymentMethod;
+  voucherCode?: string;
   note?: string;
 }
 
@@ -16,6 +17,7 @@ export interface BuyNowRequest {
   addressId: string;
   shippingService: ShippingService;
   paymentMethod: PaymentMethod;
+  voucherCode?: string;
   note?: string;
 }
 
@@ -24,6 +26,10 @@ export interface CreatedOrder {
   orderCode: string;
   status: number;
   subtotal: number;
+  foodDiscountAmount?: number;
+  shippingDiscountAmount?: number;
+  totalDiscountAmount?: number;
+  voucherCode?: string | null;
   totalAmount: number;
   shippingFee: number;
   estimatedDeliveryTime: string;
@@ -55,6 +61,7 @@ export interface OrderItemDetail {
   unitPrice: number;
   totalPrice: number;
   isRemoved: boolean;
+  isReviewed: boolean;
   removeReason: string | null;
 }
 
@@ -80,6 +87,10 @@ export interface OrderDetail {
   currentStatus: number | string;
   cancelReason: string | null;
   subtotal: number;
+  foodDiscountAmount?: number;
+  shippingDiscountAmount?: number;
+  totalDiscountAmount?: number;
+  voucherCode?: string | null;
   totalAmount: number;
   items: OrderItemDetail[];
   statusHistories: OrderStatusHistory[];

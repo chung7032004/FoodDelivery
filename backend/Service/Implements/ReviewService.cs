@@ -32,55 +32,122 @@ namespace FoodDelivery.Service.Implements
                 return Result.Failure("ORDER_ITEM_NOT_FOUND","Không tìm thấy món ăn trong đơn hàng.");
             if (orderItem.Order.CustomerId != customerId)
                 return Result.Failure("FORBIDDEN", "Món ăn này không thuộc đơn hàng của bạn.");
+            if (orderItem.Order.OrderDetail?.Status != OrderStatus.Completed)
+                return Result.Failure("ORDER_NOT_COMPLETED", "Chỉ có thể đánh giá đơn hàng đã giao.", 409);
+            if (orderItem.IsRemoved)
+                return Result.Failure("ORDER_ITEM_NOT_REVIEWABLE", "Không thể đánh giá món đã bị loại khỏi đơn hàng.");
             if (await _reviewRepository.ExistsByOrderItemIdAsync(request.OrderItemId))
-                return Result.Failure("ORDER_ITEM_ALREADY_REVIEWED", "Món ăn này trong đơn hàng đã được đánh giá.");
+                return Result.Failure("ORDER_ITEM_ALREADY_REVIEWED", "Món ăn này trong đơn hàng đã được đánh giá.", 409);
             var review = new Review
             {
                 OrderItemId = request.OrderItemId,
                 ProductId = orderItem.ProductId,
                 CustomerId = customerId,
+                RestaurantId = orderItem.Order.RestaurantId,
                 Rating = request.Rating,
-                Comment = request.Comment,
+                Comment = NormalizeComment(request.Comment),
                 CreatedAt = DateTime.UtcNow
             };
             await _reviewRepository.AddAsync(review);
             await _unitOfWork.SaveChangesAsync();
 
-            // 📢 Send notification to admin: New review posted
+            await NotifyAdminsAsync(new[] { (orderItem.ProductName, request.Rating) });
+            return Result.Success();
+        }
+
+        public async Task<Result> AddOrderReviewsAsync(Guid orderId, OrderReviewCreateDto request, Guid customerId)
+        {
+            if (request is null || request.Items is null || request.Items.Count == 0)
+                return Result.Failure("REVIEW_ITEMS_REQUIRED", "Vui lòng đánh giá ít nhất một món.");
+            if (request.Items.Any(item => item.Rating < 1 || item.Rating > 5))
+                return Result.Failure("RATING_INVALID", "Xếp hạng phải nằm trong khoảng từ 1 đến 5.");
+            if (request.Items.Select(item => item.OrderItemId).Distinct().Count() != request.Items.Count)
+                return Result.Failure("DUPLICATE_ORDER_ITEMS", "Danh sách có món bị lặp.");
+
+            var order = await _reviewRepository.GetOrderForReviewAsync(orderId);
+            if (order == null)
+                return Result.Failure("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng.", 404);
+            if (order.CustomerId != customerId)
+                return Result.Failure("FORBIDDEN", "Đơn hàng này không thuộc về bạn.", 403);
+            if (order.OrderDetail?.Status != OrderStatus.Completed)
+                return Result.Failure("ORDER_NOT_COMPLETED", "Chỉ có thể đánh giá đơn hàng đã giao.", 409);
+
+            var orderItems = order.OrderItems.ToDictionary(item => item.Id);
+            var reviews = new List<Review>(request.Items.Count);
+            var notificationItems = new List<(string ProductName, int Rating)>(request.Items.Count);
+
+            foreach (var itemRequest in request.Items)
+            {
+                if (!orderItems.TryGetValue(itemRequest.OrderItemId, out var orderItem))
+                    return Result.Failure("ORDER_ITEM_NOT_FOUND", "Món này không thuộc đơn hàng.");
+                if (orderItem.IsRemoved)
+                    return Result.Failure("ORDER_ITEM_NOT_REVIEWABLE", "Không thể đánh giá món đã bị loại khỏi đơn hàng.");
+                if (orderItem.Review != null)
+                    return Result.Failure("ORDER_ITEM_ALREADY_REVIEWED", "Món ăn này trong đơn hàng đã được đánh giá.", 409);
+
+                reviews.Add(new Review
+                {
+                    OrderItemId = orderItem.Id,
+                    ProductId = orderItem.ProductId,
+                    CustomerId = customerId,
+                    RestaurantId = order.RestaurantId,
+                    Rating = itemRequest.Rating,
+                    Comment = NormalizeComment(itemRequest.Comment),
+                    CreatedAt = DateTime.UtcNow
+                });
+                notificationItems.Add((orderItem.ProductName, itemRequest.Rating));
+            }
+
+            await _reviewRepository.AddRangeAsync(reviews);
+            await _unitOfWork.SaveChangesAsync();
+            await NotifyAdminsAsync(notificationItems);
+            return Result.Success();
+        }
+
+        private static string? NormalizeComment(string? comment) =>
+            string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
+
+        private async Task NotifyAdminsAsync(IEnumerable<(string ProductName, int Rating)> items)
+        {
             try
             {
                 var admins = await _userRepository.GetUsersByRoleAsync("admin");
-                var ratingStars = string.Concat(Enumerable.Range(0, request.Rating).Select(_ => "⭐"));
-                foreach (var admin in admins)
+                foreach (var item in items)
                 {
-                    var notificationRequest = new NotificationRequest
+                    var ratingStars = string.Concat(Enumerable.Range(0, item.Rating).Select(_ => "⭐"));
+                    foreach (var admin in admins)
                     {
-                        Title = "Khách hàng đã để lại đánh giá",
-                        Message = $"Khách hàng vừa đánh giá sản phẩm {orderItem.ProductName}: {ratingStars} ({request.Rating}/5)",
-                        Type = (int)NotificationType.REVIEW,
-                        Link = "/admin/products"
-                    };
-                    await _notificationService.CreateNotificationAsync(admin.Id, notificationRequest);
+                        var notificationRequest = new NotificationRequest
+                        {
+                            Title = "Khách hàng đã để lại đánh giá",
+                            Message = $"Khách hàng vừa đánh giá sản phẩm {item.ProductName}: {ratingStars} ({item.Rating}/5)",
+                            Type = (int)NotificationType.REVIEW,
+                            Link = "/admin/reviews"
+                        };
+                        await _notificationService.CreateNotificationAsync(admin.Id, notificationRequest);
+                    }
                 }
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"Error sending notification: {ex.Message}");
             }
-
-            return Result.Success();
         }
         public async Task<Result<PagedResponse<ReviewHistoryResponseDto>>> GetMyReviewsAsync(Guid customerId, int page, int pageSize)
         {
             pageSize = pageSize > 100 ? 100 : pageSize < 1 ? 10 : pageSize;
             page = page < 1 ? 1 : page;
-            var reviews = await _reviewRepository.GetMyReviewAsync(customerId,page,pageSize);
-            var reviewsResponse = reviews.Select(r=> new ReviewHistoryResponseDto
+            var reviews = await _reviewRepository.GetMyReviewAsync(customerId, page, pageSize);
+            var reviewsResponse = reviews.Select(r => new ReviewHistoryResponseDto
             {
                 Id = r.Id,
-                ProductName = r.Product.Name, 
+                ProductName = r.Product.Name,
                 productId = r.ProductId,
-                // ProductImageUrl = r.Product.ImageUrl, 
+                ProductImageUrl = r.Product.ProductImages
+                    .OrderByDescending(i => i.IsMain)
+                    .ThenBy(i => i.DisplayOrder)
+                    .Select(i => i.ImageUrl)
+                    .FirstOrDefault(),
                 Rating = r.Rating,
                 Comment = r.Comment,
                 CreatedAt = r.CreatedAt,
@@ -88,14 +155,14 @@ namespace FoodDelivery.Service.Implements
             }).ToList();
             var totalCount = await _reviewRepository.MyTotalCountReviewAsync(customerId);
             var responseMeta = new PaginationMeta(
-                Page : page,
-                PageSize : reviewsResponse.Count,
-                TotalCount : totalCount,
-                TotalPages : (int)Math.Ceiling((double)totalCount/pageSize)
+                Page: page,
+                PageSize: pageSize,
+                TotalCount: totalCount,
+                TotalPages: (int)Math.Ceiling((double)totalCount / pageSize)
             );
             var response = new PagedResponse<ReviewHistoryResponseDto>(
-                Meta : responseMeta,
-                Data : reviewsResponse
+                Meta: responseMeta,
+                Data: reviewsResponse
             );
             return Result<PagedResponse<ReviewHistoryResponseDto>>.Success(response);
         }
@@ -127,6 +194,8 @@ namespace FoodDelivery.Service.Implements
         }
         public async Task<Result> UpdateReviewAsync(Guid customerId, Guid reviewId, ReviewUpdateDto request)
         {
+            if (request.Rating < 1 || request.Rating > 5)
+                return Result.Failure("RATING_INVALID", "Xếp hạng phải nằm trong khoảng từ 1 đến 5.");
             var review = await _reviewRepository.GetByIdAsync(reviewId);
             if(review == null) 
                 return Result.Failure("REVIEW_NOT_FOUND", "Không tìm thấy đánh giá.");
@@ -135,8 +204,9 @@ namespace FoodDelivery.Service.Implements
             var timeLimit = review.CreatedAt.AddDays(3);
             if(DateTime.UtcNow > timeLimit) 
                 return Result.Failure("REVIEW_EDIT_EXPIRED","Đã quá thời hạn 3 ngày để chỉnh sửa đánh giá này.");
-            review.Comment = request.Comment;
+            review.Comment = NormalizeComment(request.Comment);
             review.Rating = request.Rating;
+            review.UpdatedAt = DateTime.UtcNow;
             await _reviewRepository.UpdateAsync(review);
             await _unitOfWork.SaveChangesAsync();
             return Result.Success();
@@ -154,6 +224,8 @@ namespace FoodDelivery.Service.Implements
         }
         public async Task<Result<PagedResponse<AdminReviewDto>>> GetAllReviewsAsync(int ? rating, bool ? isHidden, int page, int pageSize)
         {
+            pageSize = pageSize > 100 ? 100 : pageSize < 1 ? 20 : pageSize;
+            page = page < 1 ? 1 : page;
             var reviews = await _reviewRepository.GetAllReviewsAsync(rating,isHidden,page,pageSize);
             var reviewsResponse = reviews.Select(r=> new AdminReviewDto
             {
@@ -168,7 +240,7 @@ namespace FoodDelivery.Service.Implements
                 CustomerName = r.Customer.FullName,
                 OrderItemId = r.OrderItemId,
             }).ToList();
-            var totalCount = await _reviewRepository.TotalCountReviewAsync();
+            var totalCount = await _reviewRepository.TotalCountReviewAsync(rating, isHidden);
             var responseMeta = new PaginationMeta(
                 Page : page,
                 PageSize : pageSize,

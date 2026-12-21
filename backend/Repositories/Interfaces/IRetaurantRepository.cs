@@ -4,6 +4,7 @@ namespace FoodDelivery.Repositories.Interfaces;
 public interface IRestaurantRepository
 {
     Task<Restaurant?> GetByIdAsync(Guid restaurantId);
+    Task<(double AverageRating, int ReviewCount)> GetReviewSummaryAsync(Guid restaurantId);
     Task<Restaurant?> GetRestaurantByUserIdAsync(Guid userId);
     Task<Restaurant?> GetStatusByIdAsync(Guid restaurantId);
     Task<bool> IsApprovedAsync(Guid restaurantId, CancellationToken cancellationToken = default);

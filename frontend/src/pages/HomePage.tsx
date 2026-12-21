@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { ClipboardList, CreditCard, Bike } from 'lucide-react';
-import { toast } from 'sonner';
+import { appToast } from '@/utils/toast';
 import { HeaderNav } from '../components/layout/header/HeaderNav';
 import { Footer } from '../components/layout/Footer';
 import { HeroSection } from '../components/sections/HeroSection';
 import { CategoryList } from '../components/sections/CategoryList';
 import { DishGrid } from '../components/sections/DishCard';
+import { PromoSection } from '../components/sections/PromoSection';
 import Skeleton from '../components/ui/Skeleton';
 import { categoryService } from '../services/category.service';
 import { productService } from '../services/product.service';
@@ -38,7 +39,7 @@ export function HomePage() {
     mutationFn: (dish: Dish) => cartService.addItem(dish.id, 1),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: cartQueryKey });
-      toast.success('Đã thêm món vào giỏ hàng.');
+      appToast.success('Đã thêm món vào giỏ hàng.');
     },
   });
 
@@ -158,6 +159,8 @@ export function HomePage() {
             else void refetchProducts();
           }}
         />
+
+        <PromoSection />
 
         <HomeOrderingSteps />
       </main>

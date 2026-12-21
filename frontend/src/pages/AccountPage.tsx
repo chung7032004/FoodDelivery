@@ -6,13 +6,14 @@ import { Footer } from '../components/layout/Footer';
 import { AddressesTab as AddressesTabView } from '@/components/account/AddressesTab';
 import { OrdersTab as OrdersTabView } from '@/components/account/OrdersTab';
 import { ProfileTab as ProfileTabView } from '@/components/account/ProfileTab';
+import { ReviewsTab as ReviewsTabView } from '@/components/account/ReviewsTab';
 import { SecurityTab as SecurityTabView } from '@/components/account/SecurityTab';
 import { WalletTab as WalletTabView } from '@/components/account/WalletTab';
 import Spinner from '@/components/ui/Spinner';
 import { useAuth } from '@/contexts/AuthContext';
 import { accountService, type AccountResponse, type UserRoleRestriction } from '@/services/account.service';
 import { getImageUrl } from '@/utils/image';
-import { toast } from 'sonner';
+import { appToast } from '@/utils/toast';
 import {
   User as UserIcon,
   Package,
@@ -20,14 +21,16 @@ import {
   ShieldCheck,
   LogOut,
   MessageSquareWarning,
+  Star,
   Wallet,
 } from 'lucide-react';
 
-type Tab = 'profile' | 'orders' | 'addresses' | 'wallet' | 'security' | 'appeals';
+type Tab = 'profile' | 'orders' | 'reviews' | 'addresses' | 'wallet' | 'security' | 'appeals';
 
 const TABS: { key: Tab; label: string; icon: typeof UserIcon }[] = [
   { key: 'profile',   label: 'Thông tin', icon: UserIcon },
   { key: 'orders',    label: 'Đơn hàng',  icon: Package },
+  { key: 'reviews',   label: 'Đánh giá',  icon: Star },
   { key: 'addresses', label: 'Địa chỉ',   icon: MapPin },
   { key: 'wallet',    label: 'Ví tiền',   icon: Wallet },
   { key: 'security',  label: 'Bảo mật',   icon: ShieldCheck },
@@ -162,6 +165,7 @@ export function AccountPage() {
           )}
           {!isLoading && !error && user && activeTab === 'profile' && <ProfileTabView user={user} onUpdated={setUser} />}
           {activeTab === 'orders' && <OrdersTabView />}
+          {activeTab === 'reviews' && <ReviewsTabView />}
           {activeTab === 'addresses' && <AddressesTabView />}
           {activeTab === 'wallet' && <WalletTabView />}
           {activeTab === 'security' && <SecurityTabView />}
@@ -210,7 +214,7 @@ function RoleRestrictionsTab() {
       await accountService.submitRoleAppeal(restriction.roleName, reason);
       setReasons((current) => ({ ...current, [restriction.restrictionId]: '' }));
       await loadRestrictions();
-      toast.success('Đã gửi khiếu nại đến admin.');
+      appToast.success('Đã gửi khiếu nại đến admin.');
     } catch {
       setError('Không gửi được khiếu nại. Vui lòng thử lại.');
     } finally {

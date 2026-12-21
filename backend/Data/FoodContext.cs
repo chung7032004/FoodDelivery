@@ -35,6 +35,8 @@ public class FoodContext : DbContext
     public DbSet<UserRoleAppeal> UserRoleAppeals { get; set; }
     public DbSet<Wallet> Wallets { get; set; }
     public DbSet<WalletTransaction> WalletTransactions { get; set; }
+    public DbSet<Voucher> Vouchers { get; set; }
+    public DbSet<VoucherUsage> VoucherUsages { get; set; }
     public override async Task<int> SaveChangesAsync(
         CancellationToken cancellationToken = default)
     {
@@ -339,6 +341,60 @@ public class FoodContext : DbContext
             .WithMany(p=>p.ProductImages)
             .HasForeignKey(pi=>pi.ProductId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<Voucher>(entity =>
+        {
+            entity.HasIndex(v => v.Code).IsUnique();
+            entity.HasIndex(v => new { v.Scope, v.RestaurantId, v.IsActive });
+            entity.Property(v => v.Code).HasMaxLength(50).IsRequired();
+            entity.Property(v => v.Title).HasMaxLength(150).IsRequired();
+            entity.Property(v => v.Description).HasMaxLength(500);
+            entity.Property(v => v.DiscountValue).HasPrecision(18, 2);
+            entity.Property(v => v.MaxDiscountAmount).HasPrecision(18, 2);
+            entity.Property(v => v.MinOrderAmount).HasPrecision(18, 2);
+            entity.Property(v => v.Scope).HasConversion<int>();
+            entity.Property(v => v.DiscountType).HasConversion<int>();
+            entity.HasOne(v => v.Restaurant)
+                .WithMany()
+                .HasForeignKey(v => v.RestaurantId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(v => v.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(v => v.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<VoucherUsage>(entity =>
+        {
+            entity.HasIndex(vu => new { vu.VoucherId, vu.UserId, vu.Status });
+            entity.HasIndex(vu => new { vu.VoucherId, vu.OrderId }).IsUnique();
+            entity.Property(vu => vu.FoodDiscountAmount).HasPrecision(18, 2);
+            entity.Property(vu => vu.ShippingDiscountAmount).HasPrecision(18, 2);
+            entity.Property(vu => vu.Status).HasConversion<int>();
+            entity.HasOne(vu => vu.Voucher)
+                .WithMany(v => v.Usages)
+                .HasForeignKey(vu => vu.VoucherId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(vu => vu.User)
+                .WithMany()
+                .HasForeignKey(vu => vu.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(vu => vu.Order)
+                .WithMany()
+                .HasForeignKey(vu => vu.OrderId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Order>(entity =>
+        {
+            entity.Property(o => o.FoodDiscountAmount).HasPrecision(18, 2);
+            entity.Property(o => o.ShippingDiscountAmount).HasPrecision(18, 2);
+            entity.Property(o => o.VoucherCode).HasMaxLength(50);
+            entity.HasOne(o => o.Voucher)
+                .WithMany()
+                .HasForeignKey(o => o.VoucherId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
         
         modelBuilder.Entity<RolePermission>()
             .HasKey(rp =>new {rp.RoleId, rp.PermissionId});

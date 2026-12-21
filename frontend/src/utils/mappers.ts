@@ -5,11 +5,15 @@ export function mapProductToDish(p: ProductResponseDto): Dish {
   return {
     id: p.id,
     name: p.name,
+    description: p.description,
     price: p.price,
     mainImageUrl: p.mainImageUrl,
     category: p.categoryName,
-    emoji: '🍽️',                // BE chưa trả emoji, tạm hardcode
-    rating: 0,
-    reviewCount: 0,
+    restaurant: p.restaurantName,
+    restaurantId: p.restaurantId,
+    rating: p.averageRating ?? 0,
+    reviewCount: p.reviewCount ?? 0,
+    isAvailable: p.isAvailable,
+    isFeatured: p.isFeatured,
   };
 }

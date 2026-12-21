@@ -6,6 +6,7 @@ namespace FoodDelivery.Service.Interfaces
     public interface IReviewService
     {
         Task<Result> AddReviewAsync(ReviewCreateDto request, Guid customerId);
+        Task<Result> AddOrderReviewsAsync(Guid orderId, OrderReviewCreateDto request, Guid customerId);
         Task<Result<PagedResponse<ReviewHistoryResponseDto>>> GetMyReviewsAsync(Guid customerId, int page, int pageSize);
         Task<Result<PagedResponse<ProductReviewDto>>> GetReviewsAsync(Guid productId, int page, int pageSize);
         Task<Result> UpdateReviewAsync(Guid customerId, Guid reviewId, ReviewUpdateDto request) ;

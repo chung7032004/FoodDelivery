@@ -18,6 +18,10 @@ public class OrderDetailResponse
     public OrderStatus CurrentStatus { get; set; }
     public string? CancelReason { get; set; }
     public decimal Subtotal { get; set; }
+    public decimal FoodDiscountAmount { get; set; }
+    public decimal ShippingDiscountAmount { get; set; }
+    public decimal TotalDiscountAmount => FoodDiscountAmount + ShippingDiscountAmount;
+    public string? VoucherCode { get; set; }
     public decimal TotalAmount { get; set; }
     public List<OrderItemResponse> Items { get; set; } = new();
     public List<OrderStatusHistoryResponse> StatusHistories { get; set; } = new();
@@ -33,6 +37,7 @@ public class OrderItemResponse
     public decimal UnitPrice { get; set; }
     public decimal TotalPrice { get; set; }
     public bool IsRemoved { get; set; }
+    public bool IsReviewed { get; set; }
     public string? RemoveReason { get; set; }  
 
 }

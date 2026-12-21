@@ -18,6 +18,24 @@ public class RestaurantRepository : IRestaurantRepository
             .FirstOrDefaultAsync(r => r.Id == restaurantId);
     }
 
+    public async Task<(double AverageRating, int ReviewCount)> GetReviewSummaryAsync(Guid restaurantId)
+    {
+        var summary = await _context.Reviews
+            .AsNoTracking()
+            .Where(review => review.RestaurantId == restaurantId && !review.IsHidden)
+            .GroupBy(review => review.RestaurantId)
+            .Select(reviews => new
+            {
+                AverageRating = reviews.Average(review => (double)review.Rating),
+                ReviewCount = reviews.Count()
+            })
+            .SingleOrDefaultAsync();
+
+        return summary is null
+            ? (0d, 0)
+            : (summary.AverageRating, summary.ReviewCount);
+    }
+
     // Lấy quán mà user đang quản lý (qua bảng Staff)
     public async Task<Restaurant?> GetRestaurantByUserIdAsync(Guid userId)
     {

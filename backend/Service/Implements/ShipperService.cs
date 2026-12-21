@@ -457,9 +457,16 @@ namespace FoodDelivery.Service.Implements
             var assignedAt = DateTime.UtcNow;
             var claimed = await _shipperRepository.TryAssignAvailableOrderAsync(orderId, shipper.Id, assignedAt);
             if (claimed == 0)
+            {
+                if (await _shipperRepository.HasActiveOrderAsync(shipper.Id))
+                    return HttpErrors.BadRequest(
+                        "SHIPPER_BUSY",
+                        "Bạn đang có đơn hàng cần xử lý, vui lòng hoàn thành trước khi nhận đơn mới.");
+
                 return HttpErrors.BadRequest(
                     "SHIPPER_BUSY_OR_ORDER_UNAVAILABLE",
                     "Bạn đang có đơn cần xử lý hoặc đơn này không còn khả dụng.");
+            }
 
             orderDetail.ShipperId = shipper.Id;
             orderDetail.DispatchStatus = DispatchStatus.Assigned;

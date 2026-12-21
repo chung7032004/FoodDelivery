@@ -13,25 +13,40 @@ public class ReviewRepository : IReviewRepository
     public async Task<OrderItem?> GetOrderItemWithOrderAsync(Guid orderItemId)
     {
         return await _context.OrderItems.Include(oi=>oi.Order)
+            .ThenInclude(order => order.OrderDetail)
             .FirstOrDefaultAsync(oi => oi.Id == orderItemId);
+    }
+    public async Task<Order?> GetOrderForReviewAsync(Guid orderId)
+    {
+        return await _context.Orders
+            .AsNoTracking()
+            .Include(order => order.OrderDetail)
+            .Include(order => order.OrderItems)
+                .ThenInclude(orderItem => orderItem.Review)
+            .FirstOrDefaultAsync(order => order.Id == orderId);
     }
     public async Task<List<Review>> GetMyReviewAsync(Guid customerId, int page, int pageSize)
     {
         return await _context.Reviews.AsNoTracking()
-            .Where(r=>r.CustomerId == customerId && !r.IsHidden)
-            .Include(r=>r.Product)
-            .OrderByDescending(r=>r.CreatedAt)
-            .Skip((page-1)*pageSize)
+            .Where(r => r.CustomerId == customerId && !r.IsHidden)
+            .Include(r => r.Product)
+                .ThenInclude(p => p.ProductImages)
+            .OrderByDescending(r => r.CreatedAt)
+            .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync();
     }
-    public async Task<bool> ExistsByOrderItemIdAsync(Guid OrderItem)
+    public async Task<bool> ExistsByOrderItemIdAsync(Guid orderItemId)
     {
-        return await _context.Reviews.AnyAsync(r=>r.OrderItemId == r.OrderItemId);
+        return await _context.Reviews.AnyAsync(review => review.OrderItemId == orderItemId);
     }
     public async Task AddAsync (Review review)
     {
         await _context.Reviews.AddAsync(review);
+    }
+    public async Task AddRangeAsync(IEnumerable<Review> reviews)
+    {
+        await _context.Reviews.AddRangeAsync(reviews);
     }
     public async Task UpdateAsync (Review review)
     {
@@ -45,7 +60,7 @@ public class ReviewRepository : IReviewRepository
     }
     public async Task<int> MyTotalCountReviewAsync(Guid customerId)
     {
-        return await _context.Reviews.Where(r=>r.CustomerId== customerId).CountAsync();
+        return await _context.Reviews.CountAsync(r => r.CustomerId == customerId && !r.IsHidden);
     }
     public async Task<Review?> GetByIdAsync(Guid reviewId)
     {
@@ -54,7 +69,7 @@ public class ReviewRepository : IReviewRepository
     public async Task<List<Review>> GetProductReviewsAsync(Guid productId, int page, int pageSize)
     {
         return await _context.Reviews.AsNoTracking()
-            .Where(r=>r.ProductId == productId)
+            .Where(r=>r.ProductId == productId && !r.IsHidden)
             .Include(r=>r.Customer)
             .OrderByDescending(r=>r.CreatedAt)
             .Skip((page-1)*pageSize)
@@ -63,7 +78,7 @@ public class ReviewRepository : IReviewRepository
     }
     public async Task<int> TotalCountReviewByProductAsync(Guid productId)
     {
-        return await _context.Reviews.Where(r=>r.ProductId == productId).CountAsync();
+        return await _context.Reviews.CountAsync(review => review.ProductId == productId && !review.IsHidden);
     }
     public async Task<List<Review>> GetAllReviewsAsync(int ? rating, bool ? isHidden, int page, int pageSize)
     {
@@ -88,9 +103,14 @@ public class ReviewRepository : IReviewRepository
         return reviews; 
     }
 
-    public async Task<int> TotalCountReviewAsync()
+    public async Task<int> TotalCountReviewAsync(int? rating = null, bool? isHidden = null)
     {
-        return await _context.Reviews.CountAsync();
+        var query = _context.Reviews.AsQueryable();
+        if (rating.HasValue)
+            query = query.Where(r => r.Rating == rating.Value);
+        if (isHidden.HasValue)
+            query = query.Where(r => r.IsHidden == isHidden.Value);
+        return await query.CountAsync();
     }
     public async Task<ReviewReportDto> GetReviewReportAsync(Guid? productId)
     {

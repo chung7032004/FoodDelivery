@@ -16,5 +16,8 @@ namespace FoodDelivery.DTOs.Product
         public Guid CategoryId { get; set; }
         public string CategoryName { get; set; } = string.Empty;
         public Guid RestaurantId { get; set; }
+        public string RestaurantName { get; set; } = string.Empty;
+        public double AverageRating { get; set; }
+        public int ReviewCount { get; set; }
     }
 }
