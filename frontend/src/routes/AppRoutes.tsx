@@ -23,6 +23,7 @@ import AdminCategoriesPage from '@/pages/Admin/AdminCategoriesPage';
 import AdminDashboardPage from '@/pages/Admin/AdminDashboardPage';
 import AdminProductsPage from '@/pages/Admin/AdminProductsPage';
 import VoucherManagementPage from '@/pages/Admin/VoucherManagementPage';
+import RestaurantDashboardPage from '@/pages/Restaurant/RestaurantDashboardPage';
 import RestaurantManagementPage from '@/pages/Restaurant/RestaurantManagementPage';
 import RestaurantOrdersPage from '@/pages/Restaurant/RestaurantOrdersPage';
 import RestaurantApplyPage from '@/pages/Restaurant/RestaurantApplyPage';
@@ -81,7 +82,7 @@ export function AppRoutes() {
       <Route path="/admin/categories" element={<ProtectedRoute requiredRoles={['Admin']}><AdminCategoriesPage /></ProtectedRoute>} />
       <Route path="/admin/products" element={<ProtectedRoute requiredRoles={['Admin']}><AdminProductsPage /></ProtectedRoute>} />
       <Route path="/admin/vouchers" element={<ProtectedRoute requiredRoles={['Admin']}><VoucherManagementPage workspace="admin" /></ProtectedRoute>} />
-      <Route path="/restaurant" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><RestaurantManagementPage /></RestaurantApprovalRoute></ProtectedRoute>} />
+      <Route path="/restaurant" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><RestaurantDashboardPage /></RestaurantApprovalRoute></ProtectedRoute>} />
       <Route path="/restaurant/settings" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><RestaurantManagementPage /></RestaurantApprovalRoute></ProtectedRoute>} />
       <Route path="/restaurant/apply" element={<ProtectedRoute><RestaurantApplyPage /></ProtectedRoute>} />
       <Route path="/restaurant/orders" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><RestaurantOrdersPage /></RestaurantApprovalRoute></ProtectedRoute>} />

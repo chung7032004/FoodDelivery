@@ -1,6 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { BarChart3, ChevronRight, ClipboardList, Clock3, MapPin, PackageOpen, Pencil, Phone, Power, RefreshCw, Store, TrendingUp } from 'lucide-react';
+import { BarChart3, ChevronRight, ClipboardList, Clock3, MapPin, PackageOpen, Pencil, Phone, Power, RefreshCw, Store } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AdminModal } from '@/components/admin/AdminModal';
 import { AddressMapPicker } from '@/components/account/AddressMapPicker';
@@ -8,7 +7,6 @@ import { RestaurantLayout } from './RestaurantLayout';
 import { LoadingState, PageHeader, Panel } from '@/components/admin/AdminUI';
 import Input, { type InputProps } from '@/components/ui/Input';
 import { RestaurantProfile, restaurantService } from '@/services/restaurant.service';
-import { staffService, type RestaurantAnalytics } from '@/services/staff.service';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 const emptyProfile: Omit<RestaurantProfile, 'id' | 'isOpen' | 'closingMessage'> = {
@@ -23,11 +21,6 @@ const emptyProfile: Omit<RestaurantProfile, 'id' | 'isOpen' | 'closingMessage'> 
 
 const timeValue = (value: string) => value.slice(0, 5);
 const timeSpanValue = (value: string) => `${timeValue(value)}:00`;
-const money = new Intl.NumberFormat('vi-VN', {
-  style: 'currency',
-  currency: 'VND',
-  maximumFractionDigits: 0,
-});
 
 function getErrorMessage(error: unknown) {
   if (error instanceof Error) return error.message;
@@ -217,9 +210,19 @@ export default function RestaurantManagementPage() {
               <InfoCard icon={Phone} label="Số điện thoại" value={profile.phone} />
             </div>
 
-            <RestaurantOverview />
-
-            <div className="mb-6 grid gap-4 sm:grid-cols-2">
+            <div className="mb-6 grid gap-4 sm:grid-cols-3">
+              <Link to="/restaurant" className="group flex items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-md">
+                <div className="flex items-center gap-3.5">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100">
+                    <BarChart3 size={20} />
+                  </span>
+                  <div>
+                    <p className="font-display text-base font-bold text-slate-900">Doanh thu & Lợi nhuận</p>
+                    <p className="mt-0.5 text-xs text-slate-500">Biểu đồ lãi gộp, top món, giờ cao điểm & xuất Excel/PDF.</p>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-sky-600" />
+              </Link>
               <Link to="/restaurant/orders" className="group flex items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-md">
                 <div className="flex items-center gap-3.5">
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600 ring-1 ring-sky-100">
@@ -239,7 +242,7 @@ export default function RestaurantManagementPage() {
                   </span>
                   <div>
                     <p className="font-display text-base font-bold text-slate-900">Quản lý thực đơn</p>
-                    <p className="mt-0.5 text-xs text-slate-500">Thêm, sửa, nhập Excel hoặc bật/tắt món của quán.</p>
+                    <p className="mt-0.5 text-xs text-slate-500">Thêm, sửa, cập nhật giá vốn hoặc nhập Excel.</p>
                   </div>
                 </div>
                 <ChevronRight size={18} className="text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-sky-600" />
@@ -425,183 +428,6 @@ export default function RestaurantManagementPage() {
         </div>
       </AdminModal>
     </RestaurantLayout>
-  );
-}
-
-function RestaurantOverview() {
-  const [period, setPeriod] = useState<RestaurantAnalytics['period']>('daily');
-  const analyticsQuery = useQuery({
-    queryKey: ['restaurant-analytics', period],
-    queryFn: () => staffService.getAnalytics(period),
-  });
-  const statsQuery = useQuery({
-    queryKey: ['restaurant-order-stats'],
-    queryFn: staffService.getStats,
-  });
-  const analytics = analyticsQuery.data?.data;
-  const stats = statsQuery.data?.data;
-  const points = analytics?.points ?? [];
-  const maxRevenue = Math.max(1, ...points.map((point) => point.revenue));
-  const pointCoordinates = (value: number, index: number) => {
-    const x = points.length < 2 ? 380 : 30 + (index * 700) / (points.length - 1);
-    const y = 205 - (value / maxRevenue) * 170;
-    return `${x},${y}`;
-  };
-  const revenueLine = points.map((point, index) => pointCoordinates(point.revenue, index)).join(' ');
-  const hasCompleteCostData = points.every((point) => point.grossProfit !== null);
-  const profitLine = hasCompleteCostData
-    ? points.map((point, index) => pointCoordinates(point.grossProfit ?? 0, index)).join(' ')
-    : '';
-  const formatPeriod = (value: string) => {
-    const date = new Date(value);
-    if (period === 'daily') return date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
-    if (period === 'monthly') return date.toLocaleDateString('vi-VN', { month: '2-digit', year: '2-digit' });
-    return String(date.getFullYear());
-  };
-  const activeStatuses = [
-    { label: 'Đơn mới', count: stats?.pendingCount ?? 0, tone: 'text-amber-700 bg-amber-50' },
-    { label: 'Chờ khách phản hồi', count: stats?.waitingCustomerDecisionCount ?? 0, tone: 'text-violet-700 bg-violet-50' },
-    { label: 'Đã xác nhận', count: stats?.confirmedCount ?? 0, tone: 'text-sky-700 bg-sky-50' },
-    { label: 'Đang chuẩn bị', count: stats?.preparingCount ?? 0, tone: 'text-orange-700 bg-orange-50' },
-    { label: 'Chờ lấy hàng', count: stats?.readyCount ?? 0, tone: 'text-emerald-700 bg-emerald-50' },
-    { label: 'Đang giao', count: stats?.shippingCount ?? 0, tone: 'text-blue-700 bg-blue-50' },
-  ];
-
-  return (
-    <div className="mb-7 space-y-6">
-      <Panel title="Trạng thái đơn hôm nay" subtitle={`${stats?.totalOrdersToday ?? 0} đơn được tạo hôm nay`}>
-        {statsQuery.isPending ? (
-          <div className="p-5 text-sm text-muted">Đang tải trạng thái đơn hàng...</div>
-        ) : statsQuery.isError || !statsQuery.data?.isSuccess ? (
-          <div role="alert" className="p-5 text-sm text-red-600">
-            {statsQuery.data?.message ?? 'Không tải được thống kê trạng thái đơn.'}
-          </div>
-        ) : (
-          <div className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-3">
-            {activeStatuses.map((status) => (
-              <Link
-                key={status.label}
-                to="/restaurant/orders"
-                className={`flex items-center justify-between gap-3 rounded-xl px-4 py-3 ${status.tone}`}
-              >
-                <span className="text-sm font-semibold">{status.label}</span>
-                <span className="font-display text-xl font-bold">{status.count}</span>
-              </Link>
-            ))}
-          </div>
-        )}
-      </Panel>
-
-      <Panel
-        title="Doanh thu & lợi nhuận"
-        subtitle="Chỉ tính đơn đã giao thành công; doanh thu là tiền món, không gồm phí giao hàng."
-        action={
-          <div className="flex flex-wrap gap-1">
-            {([
-              ['daily', 'Ngày'],
-              ['monthly', 'Tháng'],
-              ['yearly', 'Năm'],
-            ] as const).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setPeriod(value)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                  period === value ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        }
-      >
-        {analyticsQuery.isPending ? (
-          <div className="p-8 text-center text-sm text-muted">Đang tải báo cáo...</div>
-        ) : analyticsQuery.isError || !analyticsQuery.data?.isSuccess || !analytics ? (
-          <div role="alert" className="p-5 text-sm text-red-600">
-            {analyticsQuery.data?.message ?? 'Không tải được báo cáo doanh thu.'}
-          </div>
-        ) : (
-          <div className="p-5">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <MetricCard icon={BarChart3} label="Doanh thu" value={money.format(analytics.revenue)} detail="Tiền món của đơn đã giao" />
-              <MetricCard
-                icon={TrendingUp}
-                label="Lãi gộp"
-                value={analytics.grossProfit === null ? 'Chưa đủ dữ liệu' : money.format(analytics.grossProfit)}
-                detail="Doanh thu trừ giá vốn món"
-                tone="green"
-              />
-              <MetricCard icon={Store} label="Đơn hoàn tất" value={analytics.completedOrders} detail="Đơn giao thành công trong kỳ" tone="blue" />
-            </div>
-
-            {analytics.ordersMissingCost > 0 && (
-              <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                Chưa thể tính lãi chính xác cho {analytics.ordersMissingCost} đơn vì món chưa có giá vốn tại thời điểm đặt.
-                {' '}<Link to="/restaurant/menu" className="font-semibold underline">Cập nhật giá vốn trong thực đơn</Link>.
-              </div>
-            )}
-
-            <div className="mt-6">
-              <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-slate-600">
-                <span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-sky-500" />Doanh thu</span>
-                {hasCompleteCostData && <span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-emerald-500" />Lãi gộp</span>}
-              </div>
-              <div className="overflow-x-auto">
-                <svg viewBox="0 0 760 250" role="img" aria-label="Biểu đồ doanh thu và lợi nhuận" className="h-64 min-w-[680px] w-full">
-                  {[35, 90, 145, 205].map((y) => (
-                    <line key={y} x1="25" x2="735" y1={y} y2={y} stroke="#e2e8f0" strokeDasharray="4 5" />
-                  ))}
-                  {revenueLine && <polyline points={revenueLine} fill="none" stroke="#0ea5e9" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />}
-                  {profitLine && <polyline points={profitLine} fill="none" stroke="#10b981" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />}
-                  {points.map((point, index) => {
-                    const [x, y] = pointCoordinates(point.revenue, index).split(',');
-                    const showLabel = index === 0 || index === points.length - 1 || index % Math.ceil(points.length / 6) === 0;
-                    return (
-                      <g key={point.periodStart}>
-                        <circle cx={x} cy={y} r="4" fill="#0ea5e9" />
-                        {showLabel && <text x={x} y="235" textAnchor="middle" fill="#64748b" fontSize="10">{formatPeriod(point.periodStart)}</text>}
-                      </g>
-                    );
-                  })}
-                </svg>
-              </div>
-              <p className="mt-1 flex items-center gap-1 text-xs text-muted">
-                <TrendingUp size={13} /> Lãi gộp chưa trừ chi phí vận hành, thuế và hoa hồng nền tảng.
-              </p>
-            </div>
-          </div>
-        )}
-      </Panel>
-    </div>
-  );
-}
-
-function MetricCard({
-  icon: Icon,
-  label,
-  value,
-  detail,
-  tone = 'orange',
-}: {
-  icon: typeof Store;
-  label: string;
-  value: string | number;
-  detail: string;
-  tone?: 'orange' | 'green' | 'blue';
-}) {
-  const styles = {
-    orange: 'bg-orange-50 text-orange-700',
-    green: 'bg-emerald-50 text-emerald-700',
-    blue: 'bg-sky-50 text-sky-700',
-  };
-  return (
-    <div className={`rounded-xl p-4 ${styles[tone]}`}>
-      <div className="flex items-center gap-2 text-xs font-semibold"><Icon size={16} />{label}</div>
-      <p className="mt-3 break-words font-display text-xl font-bold">{value}</p>
-      <p className="mt-1 text-xs opacity-80">{detail}</p>
-    </div>
   );
 }
 

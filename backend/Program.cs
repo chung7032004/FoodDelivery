@@ -82,6 +82,7 @@ builder.Services.AddCors(options => {
                         ) // React dev ports
                         .AllowAnyMethod()
                         .AllowAnyHeader()
+                        .WithExposedHeaders("Content-Disposition")
                         .AllowCredentials());
 });
 
@@ -141,6 +142,7 @@ builder.Services.AddScoped<IVoucherDiscountStrategy, FreeShipDiscountStrategy>()
 builder.Services.AddScoped<IVoucherDiscountResolver, VoucherDiscountResolver>();
 builder.Services.AddScoped<IVoucherService, VoucherService>();
 builder.Services.AddScoped<IRestaurantService,RestaurantService>();
+builder.Services.AddScoped<IRestaurantAnalyticsService, RestaurantAnalyticsService>();
 builder.Services.AddScoped<IShipperService, ShipperService>();
 builder.Services.AddScoped<IShipperRepository, ShipperRepository>();
 builder.Services.AddScoped<IShipperAssignmentStrategy, NearestShipperStrategy>();
