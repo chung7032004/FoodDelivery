@@ -31,6 +31,7 @@ public class OrderService :IOrderService
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IWalletService _walletService;
     private readonly IVoucherService? _voucherService;
+    private readonly IOrderAutomationService? _orderAutomationService;
     private readonly IUnitOfWork _unitOfWork;
     public OrderService (
         IProductRepository productRepo,
@@ -49,7 +50,8 @@ public class OrderService :IOrderService
         IWalletService walletService,
         IHttpContextAccessor httpContextAccessor,
         IUnitOfWork unitOfWork,
-        IVoucherService? voucherService = null)
+        IVoucherService? voucherService = null,
+        IOrderAutomationService? orderAutomationService = null)
     {
         _productRepository = productRepo;
         _orderRepository = orderRepo;
@@ -68,6 +70,7 @@ public class OrderService :IOrderService
         _walletService = walletService;
         _httpContextAccessor = httpContextAccessor;
         _voucherService = voucherService;
+        _orderAutomationService = orderAutomationService;
     }
 
     private async Task NotifyRestaurantUsersAsync(Guid restaurantId, NotificationRequest request)
@@ -84,19 +87,18 @@ public class OrderService :IOrderService
             throw new InvalidOperationException($"Failed to create notification for user {userId}: {result.Message}");
     }
 
-    private async Task NotifyDispatchShippersAsync(Order order)
+    private async Task TryTriggerImmediateOfferAsync(Guid orderId)
     {
-        var shipperUserIds = await _shipperRepository.GetAvailableShipperUserIdsAsync(order.CustomerId);
+        if (_orderAutomationService is null)
+            return;
 
-        foreach (var shipperUserId in shipperUserIds)
+        try
         {
-            await CreateRequiredNotificationAsync(shipperUserId, new NotificationRequest
-            {
-                Title = "Có đơn hàng mới cần giao",
-                Message = $"Đơn #{order.OrderCode} tại nhà hàng đang chờ shipper nhận giao.",
-                Type = (int)NotificationType.DELIVERY,
-                Link = "/shipper/orders"
-            });
+            await _orderAutomationService.TryOfferOrderImmediatelyAsync(orderId);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Dispatch] Failed to send immediate offer for order {orderId}: {ex.Message}");
         }
     }
 
@@ -447,6 +449,8 @@ public class OrderService :IOrderService
             OrderCode = GenerateOrderCode(),
             ReceiverName = address.ReceiverName,
             ShippingAddress = address.FullAddress,
+            ShippingLatitude = address.Latitude,
+            ShippingLongitude = address.Longitude,
             ReceiverPhone = address.PhoneNumber,
         };
         foreach(var item in items)
@@ -788,7 +792,7 @@ public class OrderService :IOrderService
                 0m,
                 (order.Subtotal - order.FoodDiscountAmount) + (order.ShippingFee - order.ShippingDiscountAmount));
 
-            return await ApplyTransitionAsync(
+            var proposalResult = await ApplyTransitionAsync(
                 order,
                 action: OrderAction.AcceptProposal,
                 actor: ActorRole.Customer,
@@ -810,9 +814,13 @@ public class OrderService :IOrderService
                         Type = (int)NotificationType.ORDER,
                         Link = "/restaurant/orders"
                     });
-                    await NotifyDispatchShippersAsync(o);
                 },
                 transactionalSideEffects: true);
+
+            if (proposalResult.IsSuccess)
+                await TryTriggerImmediateOfferAsync(order.Id);
+
+            return proposalResult;
         }
         else
         {
@@ -880,7 +888,7 @@ public class OrderService :IOrderService
         {
             return HttpErrors.Forbidden("FORBIDDEN", "Bạn không có quyền thực hiện hành động này.");
         }
-        return await ApplyTransitionAsync(
+        var confirmResult = await ApplyTransitionAsync(
             order,
             action: OrderAction.Confirm,
             actor: actorRole.Value,
@@ -900,10 +908,14 @@ public class OrderService :IOrderService
                     Type = (int)NotificationType.ORDER,
                     Link = "/account"
                 });
-                await NotifyDispatchShippersAsync(o);
             },
             transactionalSideEffects: true
         );
+
+        if (confirmResult.IsSuccess)
+            await TryTriggerImmediateOfferAsync(order.Id);
+
+        return confirmResult;
     }
     public async Task<Result> OutOfStockAsync(Guid adminId, Guid orderId, OutOfStockRequest request)
     {

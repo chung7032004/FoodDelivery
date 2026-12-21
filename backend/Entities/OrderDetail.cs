@@ -8,6 +8,9 @@ namespace FoodDelivery.Entities
         public Guid? ShipperId { get; set; }
         public Shipper? Shipper { get; set; }
         public DateTime? ShipperAssignedAt { get; set; }
+        public Guid? OfferedToShipperId { get; set; }
+        public Shipper? OfferedToShipper { get; set; }
+        public DateTime? OfferExpiresAt { get; set; }
         public DispatchStatus DispatchStatus { get; set; } = DispatchStatus.NotStarted;
         public DateTime? DispatchStartedAt { get; set; }
         public int? PrepMinutes { get; set; }

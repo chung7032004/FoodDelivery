@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bike,
   Check,
   Clock3,
+  LocateFixed,
   MapPin,
   Navigation,
   PackageCheck,
   Power,
+  Radio,
   RefreshCw,
   UserRound,
   Wallet,
@@ -16,6 +18,7 @@ import { Link } from 'react-router-dom';
 import { ShipperLayout } from './ShipperLayout';
 import { EmptyState, LoadingState, PageHeader, Panel, StatCard } from '@/components/admin/AdminUI';
 import { ShipperOrder, ShipperProfile, ShipperStats, shipperService } from '@/services/shipper.service';
+import { trackingService } from '@/services/tracking.service';
 import { CancelOrderModal } from '@/components/modals/CancelOrderModal';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
@@ -50,6 +53,13 @@ const DELIVERY_FAILURE_REASONS = [
   'Sự cố trong quá trình giao hàng',
 ];
 
+const RELEASE_ORDER_REASONS = [
+  'Quán chờ món quá lâu',
+  'Gặp sự cố xe / cá nhân',
+  'Khoảng cách giao quá xa',
+  'Không thể tiếp tục giao đơn này',
+];
+
 type View = 'available' | 'assigned' | 'completed';
 
 export default function ShipperDashboardPage({ view = 'available' }: { view?: View }) {
@@ -63,10 +73,60 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [failingOrder, setFailingOrder] = useState<ShipperOrder | null>(null);
+  const [releasingOrder, setReleasingOrder] = useState<ShipperOrder | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [gpsEnabled, setGpsEnabled] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState('');
+  const lastGpsPushRef = useRef<number>(0);
 
   const isApproved = profile?.status === 'Approved' || profile?.status === 1;
   const canGoOnline = Boolean(profile?.isActive && isApproved);
+
+  const pushCurrentLocation = useCallback(async (lat: number, lng: number, notify = false) => {
+    try {
+      await trackingService.updateShipperLocation(lat, lng);
+      setGpsStatus(`Đã phát GPS (${lat.toFixed(5)}, ${lng.toFixed(5)}) lúc ${new Date().toLocaleTimeString('vi-VN')}`);
+      if (notify) appToast.success('Đã cập nhật vị trí GPS trực tiếp cho khách hàng.');
+    } catch (err) {
+      if (notify) appToast.error(getApiErrorMessage(err, 'Không thể gửi tọa độ GPS.'));
+    }
+  }, []);
+
+  // Automatically stream browser GPS coordinates every 5s when gpsEnabled is ON
+  useEffect(() => {
+    if (!gpsEnabled || !canGoOnline) return;
+    if (!('geolocation' in navigator)) {
+      setGpsStatus('Trình duyệt không hỗ trợ định vị GPS.');
+      setGpsEnabled(false);
+      return;
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
+      (position) => {
+        const now = Date.now();
+        if (now - lastGpsPushRef.current < 5000) return;
+        lastGpsPushRef.current = now;
+        void pushCurrentLocation(position.coords.latitude, position.coords.longitude, false);
+      },
+      () => {
+        setGpsStatus('Không lấy được quyền truy cập GPS từ trình duyệt.');
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    );
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [canGoOnline, gpsEnabled, pushCurrentLocation]);
+
+  function handleManualGpsPing() {
+    if (!('geolocation' in navigator)) {
+      appToast.warning('Trình duyệt không hỗ trợ định vị GPS.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => void pushCurrentLocation(pos.coords.latitude, pos.coords.longitude, true),
+      () => appToast.warning('Hãy cho phép quyền truy cập vị trí trên trình duyệt để chia sẻ GPS.')
+    );
+  }
 
   useEffect(() => {
     setActiveView(view);
@@ -106,7 +166,12 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
   useEffect(() => {
     void load();
     const refreshInterval = window.setInterval(() => void load(false), 15000);
-    return () => window.clearInterval(refreshInterval);
+    const onOrdersUpdated = () => void load(false);
+    window.addEventListener('shipper-orders-updated', onOrdersUpdated);
+    return () => {
+      window.clearInterval(refreshInterval);
+      window.removeEventListener('shipper-orders-updated', onOrdersUpdated);
+    };
   }, [load]);
 
   async function availability() {
@@ -159,9 +224,10 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
       if (action === 'release') {
         await shipperService.releaseOrder(
           order.id,
-          'Shipper không thể tiếp tục nhận đơn trước khi lấy hàng'
+          reason?.trim() || 'Shipper không thể tiếp tục nhận đơn trước khi lấy hàng'
         );
-        appToast.info(`Đã trả lại đơn #${order.orderCode} vào danh sách chờ.`);
+        setReleasingOrder(null);
+        appToast.info(`Đã trả lại đơn #${order.orderCode} để hệ thống điều phối tài xế khác.`);
       }
       await load();
     } catch (actionError) {
@@ -275,6 +341,54 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
         />
       </div>
 
+      {canGoOnline && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 bg-white px-5 py-3.5 shadow-sm">
+          <div className="flex items-center gap-3">
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                gpsEnabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              <Radio size={18} className={gpsEnabled ? 'animate-pulse' : ''} />
+            </span>
+            <div>
+              <p className="text-sm font-bold text-slate-900">
+                Chia sẻ vị trí GPS trực tiếp {gpsEnabled ? '(Đang phát)' : '(Đang tắt)'}
+              </p>
+              <p className="text-xs text-slate-500">
+                {gpsStatus || 'Bật để khách hàng theo dõi hành trình giao hàng của bạn theo thời gian thực.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleManualGpsPing}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+            >
+              <LocateFixed size={14} />
+              Gửi vị trí ngay
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !gpsEnabled;
+                setGpsEnabled(next);
+                if (next) appToast.success('Đã bật chia sẻ GPS trực tiếp.');
+                else appToast.info('Đã tắt chia sẻ GPS trực tiếp.');
+              }}
+              className={`rounded-xl px-3.5 py-2 text-xs font-bold text-white transition ${
+                gpsEnabled
+                  ? 'bg-slate-800 hover:bg-slate-900'
+                  : 'bg-emerald-600 hover:bg-emerald-700'
+              }`}
+            >
+              {gpsEnabled ? 'Tắt GPS' : 'Bật phát GPS'}
+            </button>
+          </div>
+        </div>
+      )}
+
       <Panel
         title={
           activeView === 'available'
@@ -362,6 +476,10 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
                   setError('');
                   setFailingOrder(order);
                 }}
+                onRelease={() => {
+                  setError('');
+                  setReleasingOrder(order);
+                }}
               />
             ))}
           </div>
@@ -382,6 +500,23 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
         onClose={() => {
           if (failingOrder && busy === failingOrder.id) return;
           setFailingOrder(null);
+          setError('');
+        }}
+      />
+      <CancelOrderModal
+        isOpen={Boolean(releasingOrder)}
+        title={releasingOrder ? `Trả đơn #${releasingOrder.orderCode}` : 'Trả đơn hàng'}
+        subtitle="Đơn sẽ được chuyển sang tài xế tiếp theo và không mời lại bạn cho đơn này."
+        suggestedReasons={RELEASE_ORDER_REASONS}
+        isSubmitting={Boolean(releasingOrder && busy === releasingOrder.id)}
+        error={error}
+        confirmText="Xác nhận trả đơn"
+        onConfirm={(reason) => {
+          if (releasingOrder) void orderAction(releasingOrder, 'release', reason);
+        }}
+        onClose={() => {
+          if (releasingOrder && busy === releasingOrder.id) return;
+          setReleasingOrder(null);
           setError('');
         }}
       />
@@ -420,6 +555,7 @@ function OrderCard({
   canAccept,
   onAction,
   onFail,
+  onRelease,
 }: {
   order: ShipperOrder;
   busy: boolean;
@@ -431,6 +567,7 @@ function OrderCard({
     reason?: string
   ) => void;
   onFail: () => void;
+  onRelease: () => void;
 }) {
   const next =
     view === 'available'
@@ -529,7 +666,7 @@ function OrderCard({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => onAction(order, 'release')}
+                onClick={onRelease}
                 className="rounded-xl border border-red-200 bg-white px-3 py-2.5 text-xs font-bold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
               >
                 Trả đơn

@@ -7,6 +7,8 @@ namespace FoodDelivery.Entities
         public User Customer { get; set; } = null!;
         public string OrderCode { get; set; } = string.Empty;
         public string ShippingAddress {get; set;} = string.Empty;
+        public double? ShippingLatitude { get; set; }
+        public double? ShippingLongitude { get; set; }
         public string ReceiverName {get; set;} = string.Empty;
         public string ReceiverPhone {get; set;} = string.Empty;
         public decimal Subtotal { get; set; }

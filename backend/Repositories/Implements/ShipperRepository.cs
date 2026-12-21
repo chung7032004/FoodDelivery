@@ -140,6 +140,10 @@ namespace FoodDelivery.Repositories.Implements
                 .Where(detail => detail.OrderId == orderId
                     && detail.ShipperId == null
                     && detail.DispatchStatus == DispatchStatus.Searching
+                    && (detail.OfferedToShipperId == null
+                        || detail.OfferedToShipperId == shipperId
+                        || detail.OfferExpiresAt == null
+                        || detail.OfferExpiresAt <= assignedAt)
                     && !_context.Shippers.Any(shipper =>
                         shipper.Id == shipperId
                         && shipper.UserId == detail.Order.CustomerId)
@@ -149,7 +153,9 @@ namespace FoodDelivery.Repositories.Implements
                 .ExecuteUpdateAsync(updates => updates
                     .SetProperty(detail => detail.ShipperId, shipperId)
                     .SetProperty(detail => detail.DispatchStatus, DispatchStatus.Assigned)
-                    .SetProperty(detail => detail.ShipperAssignedAt, assignedAt));
+                    .SetProperty(detail => detail.ShipperAssignedAt, assignedAt)
+                    .SetProperty(detail => detail.OfferedToShipperId, (Guid?)null)
+                    .SetProperty(detail => detail.OfferExpiresAt, (DateTime?)null));
         }
 
         public async Task<decimal> GetTodayEarningsAsync(Guid shipperId)
@@ -232,6 +238,7 @@ namespace FoodDelivery.Repositories.Implements
             Guid orderId,
             CancellationToken cancellationToken = default)
         {
+            var utcNow = DateTime.UtcNow;
             var customerId = await _context.Orders
                 .Where(order => order.Id == orderId)
                 .Select(order => (Guid?)order.CustomerId)
@@ -239,19 +246,123 @@ namespace FoodDelivery.Repositories.Implements
             if (customerId is null)
                 return null;
 
-            var busyShipperIds = await _context.OrderDetails
-                .Where(orderDetail => orderDetail.Status == OrderStatus.Shipping
-                    && orderDetail.ShipperId != null)
-                .Select(orderDetail => orderDetail.ShipperId!.Value)
-                .ToListAsync(cancellationToken);
-
             return await _context.Shippers
                 .Where(shipper => shipper.UserId != customerId.Value
+                    && shipper.Status == ShipperStatus.Approved
                     && shipper.IsActive
+                    && shipper.IsAvailable
                     && shipper.User.IsActive
-                    && !busyShipperIds.Contains(shipper.Id))
+                    && !_context.OrderDetails.Any(activeOrder =>
+                        activeOrder.ShipperId == shipper.Id
+                        && activeOrder.Status != OrderStatus.Completed
+                        && activeOrder.Status != OrderStatus.Cancelled)
+                    && !_context.OrderDetails.Any(offeredOrder =>
+                        offeredOrder.OfferedToShipperId == shipper.Id
+                        && offeredOrder.OfferExpiresAt != null
+                        && offeredOrder.OfferExpiresAt > utcNow)
+                    && !_context.OrderDispatchRejections.Any(rejection =>
+                        rejection.OrderId == orderId
+                        && rejection.ShipperId == shipper.Id))
+                .OrderBy(shipper => shipper.TotalDeliveredOrders)
+                .ThenBy(shipper => shipper.UpdatedAt ?? shipper.CreatedAt)
                 .Select(shipper => (Guid?)shipper.Id)
                 .FirstOrDefaultAsync(cancellationToken);
         }
+
+        public async Task<Guid?> FindNearestEligibleShipperIdAsync(
+            Guid orderId,
+            Guid restaurantId,
+            DateTime utcNow,
+            CancellationToken cancellationToken = default)
+        {
+            var customerId = await _context.Orders
+                .Where(order => order.Id == orderId)
+                .Select(order => (Guid?)order.CustomerId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (customerId is null)
+                return null;
+
+            var restaurantCoords = await _context.Restaurants
+                .AsNoTracking()
+                .Where(r => r.Id == restaurantId)
+                .Select(r => new { r.Latitude, r.Longitude })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var candidates = await _context.Shippers
+                .AsNoTracking()
+                .Where(shipper => shipper.UserId != customerId.Value
+                    && shipper.Status == ShipperStatus.Approved
+                    && shipper.IsActive
+                    && shipper.IsAvailable
+                    && shipper.User.IsActive
+                    && !_context.OrderDetails.Any(activeOrder =>
+                        activeOrder.ShipperId == shipper.Id
+                        && activeOrder.Status != OrderStatus.Completed
+                        && activeOrder.Status != OrderStatus.Cancelled)
+                    && !_context.OrderDetails.Any(offeredOrder =>
+                        offeredOrder.OfferedToShipperId == shipper.Id
+                        && offeredOrder.OfferExpiresAt != null
+                        && offeredOrder.OfferExpiresAt > utcNow)
+                    && !_context.OrderDispatchRejections.Any(rejection =>
+                        rejection.OrderId == orderId
+                        && rejection.ShipperId == shipper.Id))
+                .Select(shipper => new
+                {
+                    shipper.Id,
+                    shipper.CurrentLatitude,
+                    shipper.CurrentLongitude,
+                    shipper.TotalDeliveredOrders,
+                    LastActivity = shipper.UpdatedAt ?? shipper.CreatedAt
+                })
+                .ToListAsync(cancellationToken);
+
+            if (candidates.Count == 0)
+                return null;
+
+            var hasRestaurantCoords = restaurantCoords is not null
+                && HasValidCoordinates(restaurantCoords.Latitude, restaurantCoords.Longitude);
+
+            return candidates
+                .OrderBy(c => hasRestaurantCoords && HasValidCoordinates(c.CurrentLatitude, c.CurrentLongitude) ? 0 : 1)
+                .ThenBy(c => hasRestaurantCoords && HasValidCoordinates(c.CurrentLatitude, c.CurrentLongitude)
+                    ? CalculateHaversineKm(
+                        restaurantCoords!.Latitude,
+                        restaurantCoords.Longitude,
+                        c.CurrentLatitude!.Value,
+                        c.CurrentLongitude!.Value)
+                    : double.MaxValue)
+                .ThenBy(c => c.TotalDeliveredOrders)
+                .ThenBy(c => c.LastActivity)
+                .Select(c => (Guid?)c.Id)
+                .FirstOrDefault();
+        }
+
+        public async Task AddDispatchRejectionAsync(
+            OrderDispatchRejection rejection,
+            CancellationToken cancellationToken = default)
+        {
+            await _context.OrderDispatchRejections.AddAsync(rejection, cancellationToken);
+        }
+
+        private static bool HasValidCoordinates(double? lat, double? lng) =>
+            lat.HasValue
+            && lng.HasValue
+            && double.IsFinite(lat.Value)
+            && double.IsFinite(lng.Value)
+            && (lat.Value != 0 || lng.Value != 0);
+
+        private static double CalculateHaversineKm(double lat1, double lon1, double lat2, double lon2)
+        {
+            const double earthRadiusKm = 6371.0;
+            var dLat = DegreesToRadians(lat2 - lat1);
+            var dLon = DegreesToRadians(lon2 - lon1);
+            var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2)
+                + Math.Cos(DegreesToRadians(lat1)) * Math.Cos(DegreesToRadians(lat2))
+                * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+            var c = 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
+            return earthRadiusKm * c;
+        }
+
+        private static double DegreesToRadians(double deg) => deg * (Math.PI / 180.0);
     }
 }

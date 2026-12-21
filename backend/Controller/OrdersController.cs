@@ -12,9 +12,16 @@ namespace FoodDelivery.Controllers;
 public class OrdersController : ControllerBase
 {
     private readonly IOrderService _orderService;
-    public OrdersController(IOrderService orderService)
+    private readonly IOrderTrackingService _trackingService;
+    private readonly IOrderAutomationService _automationService;
+    public OrdersController(
+        IOrderService orderService,
+        IOrderTrackingService trackingService,
+        IOrderAutomationService automationService)
     {
         _orderService = orderService;
+        _trackingService = trackingService;
+        _automationService = automationService;
     }
     [HttpPost("orders/buy-now")]
     [HasPermission(PermissionConstants.Orders.Create)]
@@ -77,6 +84,26 @@ public class OrdersController : ControllerBase
         Console.WriteLine($"[GetOrderDetail] Service result - Success: {result.IsSuccess}, Error: {result.ErrorCode}");
         return result.ToActionResult();
     }
+    [HttpGet("orders/{orderId}/tracking")]
+    [Authorize]
+    public async Task<IActionResult> GetOrderTracking(Guid orderId, CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        var roles = User.FindAll(ClaimTypes.Role).Select(r => r.Value).ToList();
+        var result = await _trackingService.GetOrderTrackingAsync(userId, roles, orderId, cancellationToken);
+        return result.ToActionResult();
+    }
+
+    [HttpPost("orders/{orderId}/retry-dispatch")]
+    [Authorize(Roles = "Admin,RestaurantOwner,RestaurantStaff")]
+    public async Task<IActionResult> RetryDispatch(Guid orderId, CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        var roles = User.FindAll(ClaimTypes.Role).Select(r => r.Value).ToList();
+        var result = await _automationService.RetryDispatchAsync(orderId, userId, roles, cancellationToken);
+        return result.ToActionResult();
+    }
+
     [HttpPost("orders/{orderId}/cancel")]
     [HasPermission(PermissionConstants.Orders.Cancel)]
     public async Task<IActionResult> CancelOrderByCustomer(Guid orderId, [FromBody] CancelOrderRequestDto request)

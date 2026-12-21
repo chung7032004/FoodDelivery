@@ -37,6 +37,7 @@ public class FoodContext : DbContext
     public DbSet<WalletTransaction> WalletTransactions { get; set; }
     public DbSet<Voucher> Vouchers { get; set; }
     public DbSet<VoucherUsage> VoucherUsages { get; set; }
+    public DbSet<OrderDispatchRejection> OrderDispatchRejections { get; set; }
     public override async Task<int> SaveChangesAsync(
         CancellationToken cancellationToken = default)
     {
@@ -394,6 +395,31 @@ public class FoodContext : DbContext
                 .WithMany()
                 .HasForeignKey(o => o.VoucherId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<OrderDetail>(entity =>
+        {
+            entity.HasIndex(od => new { od.Status, od.PaymentMethod, od.PaymentStatus });
+            entity.HasIndex(od => new { od.DispatchStatus, od.DispatchStartedAt });
+            entity.HasIndex(od => new { od.OfferedToShipperId, od.OfferExpiresAt });
+            entity.HasOne(od => od.OfferedToShipper)
+                .WithMany()
+                .HasForeignKey(od => od.OfferedToShipperId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<OrderDispatchRejection>(entity =>
+        {
+            entity.HasIndex(r => new { r.OrderId, r.ShipperId });
+            entity.Property(r => r.Reason).HasMaxLength(300);
+            entity.HasOne(r => r.Order)
+                .WithMany()
+                .HasForeignKey(r => r.OrderId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(r => r.Shipper)
+                .WithMany()
+                .HasForeignKey(r => r.ShipperId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
         
         modelBuilder.Entity<RolePermission>()

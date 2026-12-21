@@ -22,6 +22,11 @@ namespace FoodDelivery.Entities
         public bool IsAvailable { get; set; } = false;
         public int TotalDeliveredOrders { get; set; } = 0;
 
+        // Tọa độ GPS thời gian thực
+        public double? CurrentLatitude { get; set; }
+        public double? CurrentLongitude { get; set; }
+        public DateTime? LastLocationUpdatedAt { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime? UpdatedAt { get; set; }
 

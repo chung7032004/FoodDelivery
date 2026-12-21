@@ -32,6 +32,14 @@ namespace FoodDelivery.Repositories.Interfaces
             string reason,
             CancellationToken cancellationToken = default);
         Task<Guid?> FindFirstEligibleShipperIdAsync(Guid orderId, CancellationToken cancellationToken = default);
+        Task<Guid?> FindNearestEligibleShipperIdAsync(
+            Guid orderId,
+            Guid restaurantId,
+            DateTime utcNow,
+            CancellationToken cancellationToken = default);
+        Task AddDispatchRejectionAsync(
+            OrderDispatchRejection rejection,
+            CancellationToken cancellationToken = default);
     }
 }
         

@@ -16,6 +16,7 @@ export interface RestaurantOrder {
   shipperVehiclePlate: string | null;
   totalAmount: number;
   status: number;
+  dispatchStatus?: string;
   prepMinutes: number | null;
   createdAt: string;
   items: RestaurantOrderItem[];
