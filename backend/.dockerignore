@@ -1,0 +1,13 @@
+bin/
+obj/
+backend/
+.vs/
+.git/
+*.user
+*.suo
+*.lscache
+*.http
+appsettings.json
+.env
+.env.*
+Dockerfile

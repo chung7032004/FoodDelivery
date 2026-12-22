@@ -32,6 +32,7 @@ public class OrderService :IOrderService
     private readonly IWalletService _walletService;
     private readonly IVoucherService? _voucherService;
     private readonly IOrderAutomationService? _orderAutomationService;
+    private readonly IOrderChatService? _orderChatService;
     private readonly IUnitOfWork _unitOfWork;
     public OrderService (
         IProductRepository productRepo,
@@ -51,7 +52,8 @@ public class OrderService :IOrderService
         IHttpContextAccessor httpContextAccessor,
         IUnitOfWork unitOfWork,
         IVoucherService? voucherService = null,
-        IOrderAutomationService? orderAutomationService = null)
+        IOrderAutomationService? orderAutomationService = null,
+        IOrderChatService? orderChatService = null)
     {
         _productRepository = productRepo;
         _orderRepository = orderRepo;
@@ -71,6 +73,7 @@ public class OrderService :IOrderService
         _httpContextAccessor = httpContextAccessor;
         _voucherService = voucherService;
         _orderAutomationService = orderAutomationService;
+        _orderChatService = orderChatService;
     }
 
     private async Task NotifyRestaurantUsersAsync(Guid restaurantId, NotificationRequest request)
@@ -116,7 +119,7 @@ public class OrderService :IOrderService
             Title = title,
             Message = message,
             Type = (int)NotificationType.DELIVERY,
-            Link = "/shipper/orders"
+            Link = "/shipper/assigned"
         });
     }
     
@@ -233,6 +236,23 @@ public class OrderService :IOrderService
 
         if (transaction is not null)
             await transaction.CommitAsync();
+
+        if (_orderChatService is not null)
+        {
+            if (next == OrderStatus.WaitingCustomerDecision)
+            {
+                await _orderChatService.PostSystemMessageAsync(
+                    order.Id,
+                    OrderChatChannel.CustomerRestaurant,
+                    actorUserId,
+                    $"Nhà hàng đã báo hết món ({historyNote}). Hai bên có thể trao đổi trực tiếp tại đây trước khi khách xác nhận hoặc hủy đơn.");
+                await _orderChatService.NotifyOrderStateChangedAsync(order.Id, next);
+            }
+            else if (next is OrderStatus.Completed or OrderStatus.Cancelled)
+            {
+                await _orderChatService.NotifyOrderStateChangedAsync(order.Id, next);
+            }
+        }
 
         return Result.Success();
     }
@@ -805,7 +825,7 @@ public class OrderService :IOrderService
                         Title = "Đang tìm shipper cho đơn hàng",
                         Message = $"Đơn hàng #{o.OrderCode} đã được xác nhận. Đang tìm shipper trong lúc nhà hàng chuẩn bị món.",
                         Type = (int)NotificationType.DELIVERY,
-                        Link = "/account"
+                        Link = "/account?tab=orders"
                     });
                     await NotifyRestaurantUsersAsync(o.RestaurantId, new NotificationRequest
                     {
@@ -906,7 +926,7 @@ public class OrderService :IOrderService
                     Title = "Đơn hàng được xác nhận",
                     Message = $"Đơn hàng #{o.OrderCode} đã được xác nhận. Đang tìm shipper trong lúc nhà hàng chuẩn bị món.",
                     Type = (int)NotificationType.ORDER,
-                    Link = "/account"
+                    Link = "/account?tab=orders"
                 });
             },
             transactionalSideEffects: true
@@ -972,7 +992,7 @@ public class OrderService :IOrderService
                         Title = "Đơn hàng đã bị hủy",
                         Message = $"Đơn hàng #{currentOrder.OrderCode} đã bị hủy vì tất cả món đều hết hàng.",
                         Type = (int)NotificationType.ORDER,
-                        Link = "/account"
+                        Link = "/account?tab=orders"
                     });
                     await NotifyRestaurantUsersAsync(currentOrder.RestaurantId, new NotificationRequest
                     {
@@ -1006,7 +1026,7 @@ public class OrderService :IOrderService
                     Title = "Nhà hàng báo món hết hàng",
                     Message = $"{removedNames} hiện không có sẵn. Vui lòng xác nhận tiếp tục với các món còn lại hoặc hủy đơn.",
                     Type = (int)NotificationType.ORDER,
-                    Link = "/account"
+                    Link = "/account?tab=orders"
                 });
             },
             transactionalSideEffects: true);
@@ -1075,7 +1095,7 @@ public class OrderService :IOrderService
                         Title = "Đơn hàng đã bị hủy",
                         Message = $"Đơn hàng #{currentOrder.OrderCode} đã bị nhà hàng hủy do hết toàn bộ món ({removedNames}).",
                         Type = (int)NotificationType.ORDER,
-                        Link = "/account"
+                        Link = "/account?tab=orders"
                     });
                     await NotifyAssignedShipperAsync(
                         currentOrder,
@@ -1117,7 +1137,7 @@ public class OrderService :IOrderService
                     Title = "Nhà hàng báo món hết hàng",
                     Message = $"{removedNames} hiện không có sẵn. Vui lòng xác nhận tiếp tục với các món còn lại hoặc hủy đơn.",
                     Type = (int)NotificationType.ORDER,
-                    Link = "/account"
+                    Link = "/account?tab=orders"
                 });
             },
             transactionalSideEffects: true);
@@ -1153,7 +1173,7 @@ public class OrderService :IOrderService
                     Title = "Đơn hàng đang được chế biến",
                     Message = $"Đơn hàng #{o.OrderCode} của bạn đang được nhà hàng chế biến. Vui lòng chờ...",
                     Type = (int)NotificationType.ORDER,
-                    Link = "/account"
+                    Link = "/account?tab=orders"
                 });
             }  
         );
@@ -1185,7 +1205,7 @@ public class OrderService :IOrderService
                     Title = "Đơn hàng sẵn sàng giao",
                     Message = $"Đơn hàng #{o.OrderCode} đã sẵn sàng để shipper đến lấy.",
                     Type = (int)NotificationType.DELIVERY,
-                    Link = "/account"
+                    Link = "/account?tab=orders"
                 });
 
                 await NotifyAssignedShipperAsync(
@@ -1224,7 +1244,7 @@ public class OrderService :IOrderService
                     Title = "Đơn hàng đã bị hủy",
                     Message = $"Đơn hàng #{o.OrderCode} đã bị hủy. Lý do: {reason}",
                     Type = (int)NotificationType.ORDER,
-                    Link = "/account"
+                    Link = "/account?tab=orders"
                 });
 
                 await NotifyAssignedShipperAsync(
@@ -1278,7 +1298,7 @@ public class OrderService :IOrderService
                     Title = "Đơn hàng đã bị hủy",
                     Message = $"Đơn hàng #{o.OrderCode} đã bị hủy bởi nhà hàng. Lý do: {reason}",
                     Type = (int)NotificationType.ORDER,
-                    Link = "/account"
+                    Link = "/account?tab=orders"
                 });
 
                 await NotifyAssignedShipperAsync(
@@ -1338,7 +1358,7 @@ public class OrderService :IOrderService
                     Title = "Đơn hàng đã được giao",
                     Message = $"Đơn hàng #{currentOrder.OrderCode} của bạn đã được giao thành công!",
                     Type = (int)NotificationType.DELIVERY,
-                    Link = "/account"
+                    Link = "/account?tab=orders"
                 });
             },
             transactionalSideEffects: true);
@@ -1430,7 +1450,7 @@ public class OrderService :IOrderService
                 ? $"Đơn #{order.OrderCode} đã bị hủy. Tiền thanh toán đã được hoàn vào ví FoodDelivery."
                 : $"Thanh toán cho đơn #{order.OrderCode} đã được xác nhận.",
             Type = (int)NotificationType.PAYMENT,
-            Link = "/account"
+            Link = "/account?tab=orders"
         });
 
         return Result.Success();
@@ -1502,14 +1522,14 @@ public class OrderService :IOrderService
             Title = "Đơn hàng được phân công",
             Message = $"Bạn được phân công giao đơn #{order.OrderCode}. Tổng tiền: {order.TotalAmount:N0} VND",
             Type = (int)NotificationType.DELIVERY,
-            Link = "/shipper/orders"
+            Link = "/shipper/assigned"
         });
         await CreateRequiredNotificationAsync(order.CustomerId, new NotificationRequest
         {
             Title = "Shipper đã nhận đơn",
             Message = $"Đơn #{order.OrderCode} đã có shipper nhận giao.",
             Type = (int)NotificationType.DELIVERY,
-            Link = "/account"
+            Link = "/account?tab=orders"
         });
         await NotifyRestaurantUsersAsync(order.RestaurantId, new NotificationRequest
         {
@@ -1519,6 +1539,9 @@ public class OrderService :IOrderService
             Link = "/restaurant/orders"
         });
         await transaction.CommitAsync();
+
+        if (_orderChatService is not null)
+            await _orderChatService.NotifyOrderStateChangedAsync(order.Id, order.OrderDetail.Status);
 
         return Result.Success();
     }

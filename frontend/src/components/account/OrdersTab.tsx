@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MapPin, Package, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MapPin, MessageCircle, Package, RefreshCw } from "lucide-react";
+import { OrderChatModal } from "@/components/modals/OrderChatModal";
 import { OrderDeliveryHistoryModal } from "@/components/modals/OrderDeliveryHistoryModal";
 import { OrderLiveTrackingModal } from "@/components/modals/OrderLiveTrackingModal";
 import { OutOfStockProposalModal } from "@/components/modals/OutOfStockProposalModal";
@@ -9,6 +10,7 @@ import { OrderReviewModal } from "@/components/modals/OrderReviewModal";
 import { getImageUrl } from "@/utils/image";
 import { orderService, type OrderDetail, type OrderHistoryItem } from "@/services/order.service";
 import { reviewService, type OrderItemReviewRequest } from "@/services/review.service";
+import { ORDER_CHAT_CHANNEL, type OrderChatChannel } from "@/types";
 import { appToast } from "@/utils/toast";
 
 const PAGE_SIZE = 5;
@@ -69,6 +71,11 @@ export function OrdersTab() {
   const [proposalOrderId, setProposalOrderId] = useState<string | null>(null);
   const [cancellingOrder, setCancellingOrder] = useState<{ id: string; code: string } | null>(null);
   const [reviewingOrderId, setReviewingOrderId] = useState<string | null>(null);
+  const [chatOrder, setChatOrder] = useState<{
+    id: string;
+    code: string;
+    channel: OrderChatChannel;
+  } | null>(null);
 
   const cancelMutation = useMutation({
     mutationFn: ({ orderId, reason }: { orderId: string; reason: string }) =>
@@ -194,6 +201,9 @@ export function OrdersTab() {
                   reviewMutation.reset();
                   setReviewingOrderId(orderId);
                 }}
+                onOpenChat={(orderId, orderCode, channel) => {
+                  setChatOrder({ id: orderId, code: orderCode, channel });
+                }}
               />
             ))}
           </div>
@@ -232,6 +242,17 @@ export function OrdersTab() {
         onReject={() => {
           if (proposalOrderId) proposalMutation.mutate({ orderId: proposalOrderId, isAccepted: false });
         }}
+        onOpenChat={
+          proposalOrderId
+            ? () => {
+                setChatOrder({
+                  id: proposalOrderId,
+                  code: proposalOrder?.orderCode ?? "",
+                  channel: ORDER_CHAT_CHANNEL.CUSTOMER_RESTAURANT,
+                });
+              }
+            : undefined
+        }
         onClose={closeProposalModal}
       />
       <CancelOrderModal
@@ -271,6 +292,17 @@ export function OrdersTab() {
           reviewMutation.reset();
         }}
       />
+      {chatOrder && (
+        <OrderChatModal
+          isOpen
+          orderId={chatOrder.id}
+          orderCode={chatOrder.code}
+          senderContext="Customer"
+          initialChannel={chatOrder.channel}
+          allowChannelSwitch
+          onClose={() => setChatOrder(null)}
+        />
+      )}
     </section>
   );
 }
@@ -285,6 +317,7 @@ function OrderRow({
   onRespondToProposal,
   onCancel,
   onReview,
+  onOpenChat,
 }: {
   order: OrderHistoryItem;
   expanded: boolean;
@@ -295,10 +328,19 @@ function OrderRow({
   onRespondToProposal: (orderId: string) => void;
   onCancel: (orderId: string, orderCode: string) => void;
   onReview: (orderId: string) => void;
+  onOpenChat: (orderId: string, orderCode: string, channel: OrderChatChannel) => void;
 }) {
   const status = getStatus(order.currentStatus);
   const canCancel = ["1", "2", "3", "Pending", "WaitingCustomerDecision", "Confirmed"]
     .includes(String(order.currentStatus));
+  const isWaitingDecision =
+    String(order.currentStatus) === "2" || String(order.currentStatus) === "WaitingCustomerDecision";
+  const isTerminal =
+    ["7", "8", "Completed", "Cancelled"].includes(String(order.currentStatus));
+  const preferredChannel: OrderChatChannel =
+    ["5", "6", "ReadyForPickup", "Shipping"].includes(String(order.currentStatus))
+      ? ORDER_CHAT_CHANNEL.CUSTOMER_SHIPPER
+      : ORDER_CHAT_CHANNEL.CUSTOMER_RESTAURANT;
 
   return (
     <article className="py-4">
@@ -310,24 +352,46 @@ function OrderRow({
           </div>
           <p className="text-sm text-muted">Đặt lúc {formatDate(order.createdAt)}</p>
           {order.estimatedDeliveryTime && <p className="text-xs text-muted">Dự kiến giao: {formatDate(order.estimatedDeliveryTime)}</p>}
-          {String(order.currentStatus) === "2" || String(order.currentStatus) === "WaitingCustomerDecision" ? (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {isWaitingDecision && (
+              <button
+                type="button"
+                onClick={() => onRespondToProposal(order.orderId)}
+                className="rounded-lg bg-amber-50 px-3 py-1.5 text-sm font-semibold text-amber-800 transition hover:bg-amber-100"
+              >
+                Phản hồi đề xuất của nhà hàng
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => onRespondToProposal(order.orderId)}
-              className="mt-2 rounded-lg bg-amber-50 px-3 py-1.5 text-sm font-semibold text-amber-800 transition hover:bg-amber-100"
+              onClick={() => onOpenChat(order.orderId, order.orderCode, preferredChannel)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                isWaitingDecision
+                  ? "bg-orange-600 text-white hover:bg-orange-700"
+                  : isTerminal
+                    ? "border border-slate-200 text-slate-600 hover:bg-slate-50"
+                    : "border border-orange-200 bg-orange-50/70 text-orange-700 hover:bg-orange-100"
+              }`}
             >
-              Phản hồi đề xuất của nhà hàng
+              <MessageCircle size={14} />
+              {isWaitingDecision
+                ? "Chat với nhà hàng"
+                : isTerminal
+                  ? "Lịch sử chat"
+                  : preferredChannel === ORDER_CHAT_CHANNEL.CUSTOMER_SHIPPER
+                    ? "Chat tài xế / quán"
+                    : "Nhắn tin"}
             </button>
-          ) : null}
-          {canCancel && (
-            <button
-              type="button"
-              onClick={() => onCancel(order.orderId, order.orderCode)}
-              className="mt-2 rounded-lg border border-red-200 px-3 py-1.5 text-sm font-semibold text-red-700 transition hover:bg-red-50"
-            >
-              Hủy đơn hàng
-            </button>
-          )}
+            {canCancel && (
+              <button
+                type="button"
+                onClick={() => onCancel(order.orderId, order.orderCode)}
+                className="rounded-lg border border-red-200 px-3 py-1.5 text-sm font-semibold text-red-700 transition hover:bg-red-50"
+              >
+                Hủy đơn hàng
+              </button>
+            )}
+          </div>
         </div>
         <div className="flex items-center gap-4">
           <p className="text-right text-sm font-semibold text-slate-900">{formatVnd(order.totalAmount)}</p>

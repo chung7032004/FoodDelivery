@@ -1,11 +1,24 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { OrderChatModal } from '@/components/modals/OrderChatModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { tokenStore } from '@/services/api';
+import {
+  isChatRoomActive,
+  requestOpenOrderChat,
+  resolveNotificationNavigation,
+  subscribeOpenOrderChat,
+  type OrderChatOpenRequest,
+} from '@/services/chat.service';
 import { notificationQueryKey } from '@/services/notification.service';
-import type { NotificationMessage } from '@/types';
+import {
+  ORDER_CHAT_CHANNEL,
+  type NotificationMessage,
+  type OrderChatIncomingAlertEvent,
+  type OrderChatSenderContext,
+} from '@/types';
 import { appToast } from '@/utils/toast';
 
 function getNotificationHubUrl() {
@@ -21,9 +34,19 @@ export function NotificationRealtime() {
   const { user, isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [globalChat, setGlobalChat] = useState<OrderChatOpenRequest | null>(null);
 
   useEffect(() => {
-    if (!isAuthenticated || !user?.id) return;
+    return subscribeOpenOrderChat((req) => {
+      setGlobalChat(req);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) {
+      setGlobalChat(null);
+      return;
+    }
 
     let disposed = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -39,12 +62,56 @@ export function NotificationRealtime() {
 
     connection.on('ReceiveNotification', (notification: NotificationMessage) => {
       void queryClient.invalidateQueries({ queryKey: notificationQueryKey(user.id) });
-      const link = notification.link;
+      const target = resolveNotificationNavigation(notification);
+      const hasAction = Boolean(target.path || target.chat);
       appToast.notification(notification.title, notification.message, {
         duration: 7500,
-        actionLabel: link ? 'Xem thông báo' : undefined,
-        onAction: link ? () => navigate(link) : undefined,
+        actionLabel: target.chat ? 'Mở khung chat' : hasAction ? 'Xem thông báo' : undefined,
+        onAction: hasAction
+          ? () => {
+              if (target.path) navigate(target.path);
+              if (target.chat) requestOpenOrderChat(target.chat);
+            }
+          : undefined,
       });
+    });
+
+    connection.on('OrderChatIncomingAlert', (alert: OrderChatIncomingAlertEvent) => {
+      void queryClient.invalidateQueries({ queryKey: notificationQueryKey(user.id) });
+      if (isChatRoomActive(alert.orderId, alert.channel)) return;
+
+      const senderContext: OrderChatSenderContext =
+        alert.senderRole === 1
+          ? alert.channel === ORDER_CHAT_CHANNEL.CUSTOMER_SHIPPER
+            ? 'Shipper'
+            : 'Restaurant'
+          : 'Customer';
+
+      const targetRoute =
+        senderContext === 'Shipper'
+          ? '/shipper/assigned'
+          : senderContext === 'Restaurant'
+            ? '/restaurant/orders'
+            : '/account?tab=orders';
+
+      appToast.notification(
+        `Tin nhắn mới · #${alert.orderCode}`,
+        `${alert.senderDisplayName}: ${alert.preview}`,
+        {
+          duration: 7500,
+          actionLabel: 'Mở khung chat',
+          onAction: () => {
+            navigate(targetRoute);
+            requestOpenOrderChat({
+              orderId: alert.orderId,
+              orderCode: alert.orderCode,
+              channel: alert.channel,
+              senderContext,
+              allowChannelSwitch: senderContext === 'Customer',
+            });
+          },
+        }
+      );
     });
 
     const scheduleRetry = () => {
@@ -86,5 +153,17 @@ export function NotificationRealtime() {
     };
   }, [isAuthenticated, navigate, queryClient, user?.id]);
 
-  return null;
+  if (!globalChat) return null;
+
+  return (
+    <OrderChatModal
+      isOpen
+      orderId={globalChat.orderId}
+      orderCode={globalChat.orderCode}
+      senderContext={globalChat.senderContext}
+      initialChannel={globalChat.channel}
+      allowChannelSwitch={globalChat.allowChannelSwitch}
+      onClose={() => setGlobalChat(null)}
+    />
+  );
 }

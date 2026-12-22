@@ -19,13 +19,18 @@ using FoodDelivery.Service.Interfaces.IShipping;
 using FoodDelivery.Service.Interfaces.IVoucher;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration
+    .AddJsonFile("/etc/secrets/appsettings.Production.json", optional: true, reloadOnChange: false)
+    .AddEnvironmentVariables();
 
 
     builder.Services.AddControllers();
@@ -73,16 +78,50 @@ builder.Services.AddDbContext<FoodContext>(options =>
 
 builder.Services.AddSignalR();
 builder.Services.AddScoped<InitialAdminSeeder>();
-//Định nghĩa chính sách CORS
-builder.Services.AddCors(options => {
-    options.AddPolicy("AllowReactApp",
-        policy => policy.WithOrigins(
-                        "http://localhost:5173",
-                        "https://food-delivery-self-kappa.vercel.app"
-                        ) // React dev ports
-                        .AllowAnyMethod()
-                        .AllowAnyHeader()
-                        .AllowCredentials());
+//Định nghĩa chính sách CORS (hỗ trợ cấu hình động qua biến môi trường Cors__AllowedOrigins & Vercel preview)
+var allowedOrigins = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+{
+    "http://localhost:5173",
+    "https://food-delivery-self-kappa.vercel.app"
+};
+var configuredOriginsRaw = configuration["Cors:AllowedOrigins"];
+if (!string.IsNullOrWhiteSpace(configuredOriginsRaw))
+{
+    foreach (var origin in configuredOriginsRaw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        allowedOrigins.Add(origin.TrimEnd('/'));
+}
+foreach (var origin in configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>())
+{
+    if (!string.IsNullOrWhiteSpace(origin))
+        allowedOrigins.Add(origin.Trim().TrimEnd('/'));
+}
+var allowVercelPreviews = configuration.GetValue("Cors:AllowVercelPreviews", true);
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowReactApp", policy =>
+        policy.SetIsOriginAllowed(origin =>
+            {
+                if (string.IsNullOrWhiteSpace(origin))
+                    return false;
+
+                var normalized = origin.Trim().TrimEnd('/');
+                if (allowedOrigins.Contains(normalized))
+                    return true;
+
+                if (allowVercelPreviews && Uri.TryCreate(normalized, UriKind.Absolute, out var uri))
+                {
+                    return uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+                        && uri.Host.StartsWith("food-delivery-", StringComparison.OrdinalIgnoreCase)
+                        && uri.Host.EndsWith(".vercel.app", StringComparison.OrdinalIgnoreCase);
+                }
+
+                return false;
+            })
+            .AllowAnyMethod()
+            .AllowAnyHeader()
+            .WithExposedHeaders("Content-Disposition")
+            .AllowCredentials());
 });
 
 builder.Services.Configure<ShippingOptions>(builder.Configuration.GetSection(ShippingOptions.SectionName));
@@ -141,11 +180,13 @@ builder.Services.AddScoped<IVoucherDiscountStrategy, FreeShipDiscountStrategy>()
 builder.Services.AddScoped<IVoucherDiscountResolver, VoucherDiscountResolver>();
 builder.Services.AddScoped<IVoucherService, VoucherService>();
 builder.Services.AddScoped<IRestaurantService,RestaurantService>();
+builder.Services.AddScoped<IRestaurantAnalyticsService, RestaurantAnalyticsService>();
 builder.Services.AddScoped<IShipperService, ShipperService>();
 builder.Services.AddScoped<IShipperRepository, ShipperRepository>();
 builder.Services.AddScoped<IShipperAssignmentStrategy, NearestShipperStrategy>();
 builder.Services.AddScoped<IOrderAutomationService, OrderAutomationService>();
 builder.Services.AddScoped<IOrderTrackingService, OrderTrackingService>();
+builder.Services.AddScoped<IOrderChatService, OrderChatService>();
 builder.Services.AddHostedService<OrderAutomationBackgroundService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IEmailService,EmailService>();
@@ -173,6 +214,12 @@ builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, CustomAutho
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>(); // Đăng ký GlobalExceptionHandler để xử lý lỗi toàn cục
 builder.Services.AddProblemDetails(); // Đăng ký ProblemDetails để trả về lỗi chuẩn hóa
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(option =>
 {
     option.Events = new JwtBearerEvents
@@ -252,11 +299,30 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 
     var app = builder.Build();
 
-    await using (var scope = app.Services.CreateAsyncScope())
+    if (!EF.IsDesignTime)
     {
+        if (!app.Environment.IsDevelopment())
+        {
+            var configuredSecret = configuration["TokenSecretKey"];
+            if (string.IsNullOrWhiteSpace(configuredSecret) || configuredSecret.Length < 32)
+            {
+                app.Logger.LogCritical(
+                    "SECURITY WARNING: TokenSecretKey is missing or shorter than 32 characters in Production. Configure TokenSecretKey in environment variables immediately.");
+            }
+        }
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<FoodContext>();
+        if (dbContext.Database.IsRelational())
+        {
+            await dbContext.Database.MigrateAsync();
+        }
+
         var initialAdminSeeder = scope.ServiceProvider.GetRequiredService<InitialAdminSeeder>();
         await initialAdminSeeder.SeedAsync();
     }
+
+    app.UseForwardedHeaders();
 
     // Cho phép Swagger chạy ở TẤT CẢ môi trường (kể cả Production)
     app.UseSwagger();
@@ -267,8 +333,27 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
     });
 
     app.UseExceptionHandler(); // Sử dụng middleware xử lý lỗi toàn cục
-    app.UseHttpsRedirection();
+    if (app.Environment.IsDevelopment())
+    {
+        app.UseHttpsRedirection();
+    }
+
+    var webRootPath = string.IsNullOrWhiteSpace(app.Environment.WebRootPath)
+        ? Path.Combine(app.Environment.ContentRootPath, "wwwroot")
+        : app.Environment.WebRootPath;
+    Directory.CreateDirectory(webRootPath);
     app.UseStaticFiles();
+
+    var persistentUploadsRoot = configuration["Storage:UploadsRootPath"]?.Trim();
+    if (!string.IsNullOrWhiteSpace(persistentUploadsRoot))
+    {
+        Directory.CreateDirectory(persistentUploadsRoot);
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = new PhysicalFileProvider(persistentUploadsRoot),
+            RequestPath = "/uploads"
+        });
+    }
     app.UseRouting();
     //Kích hoạt CORS (Phải đặt trước UseAuthorization)
     app.UseCors("AllowReactApp");

@@ -10,10 +10,14 @@ namespace FoodDelivery.Controllers;
 public class RestaurantController : ControllerBase
 {
     private readonly IRestaurantService _restaurantService;
+    private readonly IRestaurantAnalyticsService _restaurantAnalyticsService;
 
-    public RestaurantController(IRestaurantService restaurantService)
+    public RestaurantController(
+        IRestaurantService restaurantService,
+        IRestaurantAnalyticsService restaurantAnalyticsService)
     {
         _restaurantService = restaurantService;
+        _restaurantAnalyticsService = restaurantAnalyticsService;
     }
 
     [AllowAnonymous]
@@ -132,5 +136,52 @@ public class RestaurantController : ControllerBase
         var userId = User.GetUserId();
         var result = await _restaurantService.RegisterRestaurantAsync(userId, request);
         return result.ToActionResult();
+    }
+
+    [HttpGet("analytics")]
+    [HasPermission(PermissionConstants.Restaurants.ViewRevenue)]
+    public async Task<IActionResult> GetRevenueAnalytics(
+        [FromQuery] RestaurantAnalyticsQueryDto query,
+        CancellationToken cancellationToken)
+    {
+        var result = await _restaurantAnalyticsService.GetRevenueDashboardAsync(
+            User.GetUserId(),
+            query,
+            cancellationToken);
+        return result.ToActionResult();
+    }
+
+    [HttpGet("analytics/export/excel")]
+    [HasPermission(PermissionConstants.Restaurants.ViewRevenue)]
+    [Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
+    public async Task<IActionResult> ExportRevenueExcel(
+        [FromQuery] RestaurantAnalyticsQueryDto query,
+        CancellationToken cancellationToken)
+    {
+        var result = await _restaurantAnalyticsService.ExportExcelReportAsync(
+            User.GetUserId(),
+            query,
+            cancellationToken);
+        if (!result.IsSuccess || result.Data == null)
+            return result.ToActionResult();
+
+        return File(result.Data.Content, result.Data.ContentType, result.Data.FileName);
+    }
+
+    [HttpGet("analytics/export/pdf")]
+    [HasPermission(PermissionConstants.Restaurants.ViewRevenue)]
+    [Produces("application/pdf")]
+    public async Task<IActionResult> ExportRevenuePdf(
+        [FromQuery] RestaurantAnalyticsQueryDto query,
+        CancellationToken cancellationToken)
+    {
+        var result = await _restaurantAnalyticsService.ExportPdfReportAsync(
+            User.GetUserId(),
+            query,
+            cancellationToken);
+        if (!result.IsSuccess || result.Data == null)
+            return result.ToActionResult();
+
+        return File(result.Data.Content, result.Data.ContentType, result.Data.FileName);
     }
 }

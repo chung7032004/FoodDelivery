@@ -6,6 +6,7 @@ import {
   Clock3,
   LocateFixed,
   MapPin,
+  MessageCircle,
   Navigation,
   PackageCheck,
   Power,
@@ -14,12 +15,14 @@ import {
   UserRound,
   Wallet,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ShipperLayout } from './ShipperLayout';
 import { EmptyState, LoadingState, PageHeader, Panel, StatCard } from '@/components/admin/AdminUI';
 import { ShipperOrder, ShipperProfile, ShipperStats, shipperService } from '@/services/shipper.service';
 import { trackingService } from '@/services/tracking.service';
 import { CancelOrderModal } from '@/components/modals/CancelOrderModal';
+import { OrderChatModal } from '@/components/modals/OrderChatModal';
+import { ORDER_CHAT_CHANNEL } from '@/types';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 const money = new Intl.NumberFormat('vi-VN', {
@@ -63,17 +66,25 @@ const RELEASE_ORDER_REASONS = [
 type View = 'available' | 'assigned' | 'completed';
 
 export default function ShipperDashboardPage({ view = 'available' }: { view?: View }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const resolveView = (fallback: View, tabParam: string | null): View =>
+    tabParam === 'available' || tabParam === 'assigned' || tabParam === 'completed'
+      ? tabParam
+      : fallback;
+
   const [profile, setProfile] = useState<ShipperProfile | null>(null);
   const [stats, setStats] = useState<ShipperStats | null>(null);
   const [orders, setOrders] = useState<ShipperOrder[]>([]);
   const [assignedCount, setAssignedCount] = useState(0);
   const [hasActiveOrder, setHasActiveOrder] = useState(false);
-  const [activeView, setActiveView] = useState(view);
+  const [activeView, setActiveView] = useState<View>(() => resolveView(view, requestedTab));
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [failingOrder, setFailingOrder] = useState<ShipperOrder | null>(null);
   const [releasingOrder, setReleasingOrder] = useState<ShipperOrder | null>(null);
+  const [chatOrder, setChatOrder] = useState<{ id: string; code: string } | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [gpsEnabled, setGpsEnabled] = useState(false);
   const [gpsStatus, setGpsStatus] = useState('');
@@ -129,8 +140,17 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
   }
 
   useEffect(() => {
-    setActiveView(view);
-  }, [view]);
+    setActiveView(resolveView(view, requestedTab));
+  }, [view, requestedTab]);
+
+  const selectView = (nextView: View) => {
+    setActiveView(nextView);
+    if (searchParams.has('tab')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('tab');
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
 
   const load = useCallback(
     async (showLoading = true) => {
@@ -404,13 +424,13 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
         }
       >
         <div className="flex gap-1 overflow-x-auto border-b border-slate-100 bg-slate-50/50 px-4 pt-2">
-          <Tab active={activeView === 'available'} onClick={() => setActiveView('available')}>
+          <Tab active={activeView === 'available'} onClick={() => selectView('available')}>
             Đơn chờ nhận
           </Tab>
-          <Tab active={activeView === 'assigned'} onClick={() => setActiveView('assigned')}>
+          <Tab active={activeView === 'assigned'} onClick={() => selectView('assigned')}>
             {assignedCount > 0 ? `Đơn của tôi (${assignedCount})` : 'Đơn của tôi'}
           </Tab>
-          <Tab active={activeView === 'completed'} onClick={() => setActiveView('completed')}>
+          <Tab active={activeView === 'completed'} onClick={() => selectView('completed')}>
             Lịch sử hoàn tất
           </Tab>
         </div>
@@ -480,6 +500,7 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
                   setError('');
                   setReleasingOrder(order);
                 }}
+                onOpenChat={() => setChatOrder({ id: order.id, code: order.orderCode })}
               />
             ))}
           </div>
@@ -520,6 +541,16 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
           setError('');
         }}
       />
+      {chatOrder && (
+        <OrderChatModal
+          isOpen
+          orderId={chatOrder.id}
+          orderCode={chatOrder.code}
+          senderContext="Shipper"
+          initialChannel={ORDER_CHAT_CHANNEL.CUSTOMER_SHIPPER}
+          onClose={() => setChatOrder(null)}
+        />
+      )}
     </ShipperLayout>
   );
 }
@@ -556,6 +587,7 @@ function OrderCard({
   onAction,
   onFail,
   onRelease,
+  onOpenChat,
 }: {
   order: ShipperOrder;
   busy: boolean;
@@ -568,6 +600,7 @@ function OrderCard({
   ) => void;
   onFail: () => void;
   onRelease: () => void;
+  onOpenChat: () => void;
 }) {
   const next =
     view === 'available'
@@ -672,6 +705,21 @@ function OrderCard({
                 Trả đơn
               </button>
             )}
+          {(view === 'assigned' || view === 'completed') && (
+            <button
+              type="button"
+              onClick={onOpenChat}
+              title={view === 'assigned' ? 'Nhắn tin với khách hàng' : 'Xem lịch sử trò chuyện'}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
+                view === 'assigned'
+                  ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <MessageCircle size={15} />
+              <span>{view === 'assigned' ? 'Nhắn khách' : 'Chat'}</span>
+            </button>
+          )}
           <a
             href={mapUrl}
             target="_blank"

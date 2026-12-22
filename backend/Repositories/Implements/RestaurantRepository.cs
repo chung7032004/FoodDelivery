@@ -1,3 +1,4 @@
+using FoodDelivery.DTOs.Restaurant;
 using FoodDelivery.Entities;
 using FoodDelivery.Repositories.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -80,6 +81,72 @@ public class RestaurantRepository : IRestaurantRepository
             .Select(staff => staff.UserId)
             .ToListAsync(cancellationToken);
         return ownerIds.Concat(staffIds).Distinct().ToList();
+    }
+
+    public async Task<List<RestaurantAnalyticsOrderRecord>> GetAnalyticsOrdersAsync(
+        Guid restaurantId,
+        DateTime fromUtc,
+        DateTime toUtcExclusive,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.Orders
+            .AsNoTracking()
+            .Where(order => order.RestaurantId == restaurantId
+                && order.OrderDetail != null
+                && order.CreatedAt >= fromUtc
+                && order.CreatedAt < toUtcExclusive)
+            .Select(order => new RestaurantAnalyticsOrderRecord
+            {
+                OrderId = order.Id,
+                OrderCode = order.OrderCode,
+                CreatedAtUtc = order.CreatedAt,
+                ActualDeliveryTimeUtc = order.OrderDetail.ActualDeliveryTime,
+                Status = order.OrderDetail.Status,
+                Subtotal = order.Subtotal,
+                FoodDiscountAmount = order.FoodDiscountAmount,
+                VoucherScope = order.Voucher != null ? (VoucherScope?)order.Voucher.Scope : null,
+                CancelReason = order.OrderDetail.CancelReason,
+                CancelledByAction = order.OrderStatusHistories
+                    .Where(history => history.Status == OrderStatus.Cancelled)
+                    .OrderByDescending(history => history.ChangedAt)
+                    .Select(history => (OrderActionBy?)history.ActionBy)
+                    .FirstOrDefault(),
+                Items = order.OrderItems.Select(item => new RestaurantAnalyticsOrderItemRecord
+                {
+                    ProductId = item.ProductId,
+                    ProductName = item.ProductName,
+                    ProductImage = item.ProductImage,
+                    Quantity = item.Quantity,
+                    UnitPrice = item.UnitPrice,
+                    UnitCostSnapshot = item.UnitCostSnapshot,
+                    IsRemoved = item.IsRemoved,
+                    RemoveReason = item.RemoveReason
+                }).ToList()
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<List<RestaurantProductCostRecord>> GetRestaurantProductCostsAsync(
+        Guid restaurantId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.Products
+            .AsNoTracking()
+            .Where(product => product.RestaurantId == restaurantId)
+            .Select(product => new RestaurantProductCostRecord
+            {
+                ProductId = product.Id,
+                Name = product.Name,
+                CategoryName = product.Category != null ? product.Category.Name : string.Empty,
+                Price = product.Price,
+                CostPrice = product.CostPrice,
+                PrimaryImage = product.ProductImages
+                    .OrderByDescending(image => image.IsMain)
+                    .ThenBy(image => image.DisplayOrder)
+                    .Select(image => image.ImageUrl)
+                    .FirstOrDefault()
+            })
+            .ToListAsync(cancellationToken);
     }
 
     public async Task AddAsync(Restaurant restaurant) =>

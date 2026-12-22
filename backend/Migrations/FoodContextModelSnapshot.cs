@@ -289,6 +289,49 @@ namespace FoodDelivery.Migrations
                     b.ToTable("Orders");
                 });
 
+            modelBuilder.Entity("FoodDelivery.Entities.OrderChatMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Channel")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("IsSystemMessage")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SenderDisplayName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<int>("SenderRole")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SenderUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderUserId");
+
+                    b.HasIndex("OrderId", "Channel", "SentAt");
+
+                    b.ToTable("OrderChatMessages");
+                });
+
             modelBuilder.Entity("FoodDelivery.Entities.OrderDetail", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2985,6 +3028,25 @@ namespace FoodDelivery.Migrations
                     b.Navigation("Voucher");
                 });
 
+            modelBuilder.Entity("FoodDelivery.Entities.OrderChatMessage", b =>
+                {
+                    b.HasOne("FoodDelivery.Entities.Order", "Order")
+                        .WithMany("ChatMessages")
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FoodDelivery.Entities.User", "SenderUser")
+                        .WithMany()
+                        .HasForeignKey("SenderUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Order");
+
+                    b.Navigation("SenderUser");
+                });
+
             modelBuilder.Entity("FoodDelivery.Entities.OrderDetail", b =>
                 {
                     b.HasOne("FoodDelivery.Entities.User", "CancelledByUser")
@@ -3346,6 +3408,8 @@ namespace FoodDelivery.Migrations
 
             modelBuilder.Entity("FoodDelivery.Entities.Order", b =>
                 {
+                    b.Navigation("ChatMessages");
+
                     b.Navigation("OrderDetail")
                         .IsRequired();
 

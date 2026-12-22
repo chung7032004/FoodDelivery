@@ -9,6 +9,8 @@ import type {
   RestaurantProfile,
   PublicRestaurantProfile,
   RestaurantStatus,
+  RestaurantAnalyticsQuery,
+  RestaurantRevenueDashboard,
 } from '@/types';
 
 export type {
@@ -19,7 +21,19 @@ export type {
   RestaurantProfile,
   PublicRestaurantProfile,
   RestaurantStatus,
+  RestaurantAnalyticsQuery,
+  RestaurantRevenueDashboard,
 };
+
+function buildAnalyticsParams(query: RestaurantAnalyticsQuery) {
+  return {
+    granularity: query.granularity,
+    ...(query.from ? { from: query.from } : {}),
+    ...(query.to ? { to: query.to } : {}),
+    ...(query.topProductsLimit ? { topProductsLimit: query.topProductsLimit } : {}),
+    timezoneOffsetMinutes: query.timezoneOffsetMinutes ?? -new Date().getTimezoneOffset(),
+  };
+}
 
 export const restaurantService = {
   getMyApplication: async () => (await api.get<ApiResult<MyRestaurantApplication>>('/restaurant/application/me')).data,
@@ -39,4 +53,20 @@ export const restaurantService = {
   updateProfile: (payload: Omit<RestaurantProfile, 'id' | 'isOpen' | 'closingMessage'>) => api.put('/restaurant/profile', payload),
   open: () => api.put('/restaurant/open'),
   close: (closingMessage: string) => api.put('/restaurant/close', { closingMessage }),
+  getRevenueAnalytics: async (query: RestaurantAnalyticsQuery) =>
+    (await api.get<ApiResult<RestaurantRevenueDashboard>>('/restaurant/analytics', {
+      params: buildAnalyticsParams(query),
+    })).data,
+  exportRevenueExcel: (query: RestaurantAnalyticsQuery) =>
+    api.get<Blob>('/restaurant/analytics/export/excel', {
+      params: buildAnalyticsParams(query),
+      responseType: 'blob',
+      timeout: 30000,
+    }),
+  exportRevenuePdf: (query: RestaurantAnalyticsQuery) =>
+    api.get<Blob>('/restaurant/analytics/export/pdf', {
+      params: buildAnalyticsParams(query),
+      responseType: 'blob',
+      timeout: 30000,
+    }),
 };

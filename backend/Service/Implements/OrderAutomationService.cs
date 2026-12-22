@@ -28,6 +28,7 @@ public sealed class OrderAutomationService : IOrderAutomationService
     private readonly IUnitOfWork _unitOfWork;
     private readonly OrderAutomationOptions _options;
     private readonly ILogger<OrderAutomationService> _logger;
+    private readonly IOrderChatService? _orderChatService;
 
     public OrderAutomationService(
         FoodContext context,
@@ -41,7 +42,8 @@ public sealed class OrderAutomationService : IOrderAutomationService
         IHubContext<NotificationHub> hubContext,
         IUnitOfWork unitOfWork,
         IOptions<OrderAutomationOptions> options,
-        ILogger<OrderAutomationService> logger)
+        ILogger<OrderAutomationService> logger,
+        IOrderChatService? orderChatService = null)
     {
         _context = context;
         _shipperAssignmentStrategy = shipperAssignmentStrategy;
@@ -55,6 +57,7 @@ public sealed class OrderAutomationService : IOrderAutomationService
         _unitOfWork = unitOfWork;
         _options = options.Value;
         _logger = logger;
+        _orderChatService = orderChatService;
     }
 
     public async Task<OrderAutomationRunSummary> RunCycleAsync(
@@ -123,6 +126,9 @@ public sealed class OrderAutomationService : IOrderAutomationService
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 cancelledCount++;
+
+                if (_orderChatService is not null)
+                    await _orderChatService.NotifyOrderStateChangedAsync(order.Id, OrderStatus.Cancelled, cancellationToken);
 
                 await SafeNotifyAsync(order.CustomerId, new NotificationRequest
                 {
@@ -321,6 +327,9 @@ public sealed class OrderAutomationService : IOrderAutomationService
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
+        if (_orderChatService is not null)
+            await _orderChatService.NotifyOrderStateChangedAsync(orderId, detail.Status, cancellationToken);
 
         await SafeNotifyAsync(detail.Order.CustomerId, new NotificationRequest
         {

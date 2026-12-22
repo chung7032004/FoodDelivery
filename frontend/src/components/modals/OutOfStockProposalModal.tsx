@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, MessageCircle, X } from "lucide-react";
 import type { OrderDetail } from "@/services/order.service";
 
 interface OutOfStockProposalModalProps {
@@ -13,6 +13,7 @@ interface OutOfStockProposalModalProps {
   onRetry: () => void;
   onAccept: () => void;
   onReject: () => void;
+  onOpenChat?: () => void;
   onClose: () => void;
 }
 
@@ -31,6 +32,7 @@ export function OutOfStockProposalModal({
   onRetry,
   onAccept,
   onReject,
+  onOpenChat,
   onClose,
 }: OutOfStockProposalModalProps) {
   useEffect(() => {
@@ -138,6 +140,23 @@ export function OutOfStockProposalModal({
           ) : null}
 
           {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+
+          {onOpenChat && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-orange-200/80 bg-orange-50/70 px-3.5 py-2.5">
+              <p className="text-xs font-medium text-orange-900">
+                Cần trao đổi thêm với nhà hàng về món thay thế?
+              </p>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={onOpenChat}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-orange-700 shadow-xs ring-1 ring-orange-200 transition hover:bg-orange-100 disabled:opacity-50"
+              >
+                <MessageCircle size={14} />
+                Nhắn nhà hàng
+              </button>
+            </div>
+          )}
 
           <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
             <button

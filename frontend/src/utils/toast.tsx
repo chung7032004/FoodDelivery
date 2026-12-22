@@ -98,7 +98,17 @@ function renderToast(variant: ToastVariant, message: string, options: ToastOptio
     (id) => (
       <article
         role={variant === 'error' ? 'alert' : 'status'}
-        className={`group relative w-[min(390px,calc(100vw-28px))] overflow-hidden rounded-2xl border bg-slate-950/95 px-4 pb-[18px] pt-3.5 text-slate-50 backdrop-blur-md ${style.ring}`}
+        onClick={
+          options.onAction
+            ? () => {
+                toast.dismiss(id);
+                options.onAction?.();
+              }
+            : undefined
+        }
+        className={`group relative w-[min(390px,calc(100vw-28px))] overflow-hidden rounded-2xl border bg-slate-950/95 px-4 pb-[18px] pt-3.5 text-slate-50 backdrop-blur-md ${style.ring} ${
+          options.onAction ? 'cursor-pointer' : ''
+        }`}
         onMouseEnter={(event) => {
           const bar = event.currentTarget.querySelector<HTMLDivElement>('[data-toast-bar]');
           if (bar) bar.style.animationPlayState = 'paused';
@@ -126,7 +136,8 @@ function renderToast(variant: ToastVariant, message: string, options: ToastOptio
             {options.actionLabel && options.onAction && (
               <button
                 type="button"
-                onClick={() => {
+                onClick={(event) => {
+                  event.stopPropagation();
                   toast.dismiss(id);
                   options.onAction?.();
                 }}
@@ -140,7 +151,10 @@ function renderToast(variant: ToastVariant, message: string, options: ToastOptio
 
           <button
             type="button"
-            onClick={() => toast.dismiss(id)}
+            onClick={(event) => {
+              event.stopPropagation();
+              toast.dismiss(id);
+            }}
             aria-label="Đóng thông báo"
             className="-mr-1 -mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/10 hover:text-white"
           >
