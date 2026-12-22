@@ -100,6 +100,7 @@ public class AccountController : ControllerBase
     }
 
     [HttpGet("me/role-restrictions")]
+    [HasPermission(PermissionConstants.Accounts.ViewOwn)]
     public async Task<IActionResult> GetMyRoleRestrictions()
     {
         var result = await _roleAccessService.GetMyRestrictionsAsync(User.GetUserId());
@@ -107,6 +108,7 @@ public class AccountController : ControllerBase
     }
 
     [HttpPost("me/role-appeals")]
+    [HasPermission(PermissionConstants.Accounts.UpdateOwn)]
     public async Task<IActionResult> SubmitRoleAppeal([FromBody] SubmitRoleAppealRequest request)
     {
         var result = await _roleAccessService.SubmitAppealAsync(User.GetUserId(), request);

@@ -28,7 +28,7 @@ public class RestaurantController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize]
+    [HasPermission(PermissionConstants.Restaurants.Apply)]
     [HttpGet("application/me")]
     public async Task<IActionResult> GetMyApplication()
     {
@@ -36,7 +36,7 @@ public class RestaurantController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission(PermissionConstants.Restaurants.ViewApplications)]
     [HttpGet("admin")]
     public async Task<IActionResult> GetRestaurantsForAdmin([FromQuery] int page = 1, [FromQuery] int pageSize = 10, [FromQuery] RestaurantApplicationStatus? status = null)
     {
@@ -44,7 +44,7 @@ public class RestaurantController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission(PermissionConstants.Restaurants.ReviewApplications)]
     [HttpPut("admin/{restaurantId:guid}/review")]
     public async Task<IActionResult> ReviewRestaurant(Guid restaurantId, [FromBody] ReviewRestaurantRequest request)
     {
@@ -129,7 +129,7 @@ public class RestaurantController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [HasPermission(PermissionConstants.Restaurants.Apply)]
     [HttpPost("register")]
     public async Task<IActionResult> RegisterRestaurant([FromBody] RegisterRestaurantRequest request)
     {

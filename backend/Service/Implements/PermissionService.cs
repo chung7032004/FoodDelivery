@@ -19,15 +19,16 @@ namespace FoodDelivery.Service.Implements
             if (!_cache.TryGetValue(cacheKey, out HashSet<string>? permissions))
             {
                 // Nếu không có trong cache, lấy từ database
-                var user = await  _userRepository.GetUserByIdWithRoleAsync(userId);
-                permissions = user?.UserRoles   
+                var user = await _userRepository.GetUserByIdWithRoleAsync(userId);
+                permissions = user?.UserRoles
                     .SelectMany(ur => ur.Role.RolePermissions)
                     .Select(rp => rp.Permission.Name)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 // Lưu vào cache
                 _cache.Set(cacheKey, permissions, cacheDuration);
             }
-            return permissions!.Contains(permission);
+            return permissions?.Contains(permission) ?? false;
         }
 
         // Gọi khi admin thay đổi role/permission của user

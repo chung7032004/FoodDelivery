@@ -3,6 +3,7 @@ using FoodDelivery.Extensions;
 using FoodDelivery.Service.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PermissionConstants = FoodDelivery.Constants.Permissions;
 
 namespace FoodDelivery.Controllers;
 
@@ -30,7 +31,7 @@ public sealed class VoucherController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize]
+    [HasPermission(PermissionConstants.Vouchers.Apply)]
     [HttpGet("available")]
     public async Task<IActionResult> GetAvailableForCheckout(
         [FromQuery] Guid restaurantId,
@@ -43,7 +44,7 @@ public sealed class VoucherController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize]
+    [HasPermission(PermissionConstants.Vouchers.Apply)]
     [HttpPost("preview")]
     public async Task<IActionResult> Preview(
         [FromBody] VoucherPreviewRequestDto request,
@@ -55,7 +56,7 @@ public sealed class VoucherController : ControllerBase
 
     // ─── Admin endpoints ──────────────────────────────────────────────────────
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission(PermissionConstants.Vouchers.ManagePlatform)]
     [HttpGet("/api/admin/vouchers")]
     public async Task<IActionResult> GetAdminVouchers(
         [FromQuery] string? search = null,
@@ -71,7 +72,7 @@ public sealed class VoucherController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission(PermissionConstants.Vouchers.ManagePlatform)]
     [HttpPost("/api/admin/vouchers")]
     public async Task<IActionResult> CreateAdminVoucher(
         [FromBody] CreateVoucherDto request,
@@ -81,7 +82,7 @@ public sealed class VoucherController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission(PermissionConstants.Vouchers.ManagePlatform)]
     [HttpPut("/api/admin/vouchers/{voucherId:guid}")]
     public async Task<IActionResult> UpdateAdminVoucher(
         Guid voucherId,
@@ -92,7 +93,7 @@ public sealed class VoucherController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission(PermissionConstants.Vouchers.ManagePlatform)]
     [HttpPatch("/api/admin/vouchers/{voucherId:guid}/toggle")]
     public async Task<IActionResult> ToggleAdminVoucher(
         Guid voucherId,
@@ -102,7 +103,7 @@ public sealed class VoucherController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission(PermissionConstants.Vouchers.ManagePlatform)]
     [HttpDelete("/api/admin/vouchers/{voucherId:guid}")]
     public async Task<IActionResult> DeleteAdminVoucher(
         Guid voucherId,
@@ -114,7 +115,7 @@ public sealed class VoucherController : ControllerBase
 
     // ─── Restaurant endpoints ─────────────────────────────────────────────────
 
-    [Authorize(Roles = "RestaurantOwner,RestaurantStaff")]
+    [HasPermission(PermissionConstants.Vouchers.ViewRestaurant)]
     [HttpGet("/api/restaurant/vouchers")]
     public async Task<IActionResult> GetRestaurantVouchers(
         [FromQuery] string? search = null,
@@ -129,7 +130,7 @@ public sealed class VoucherController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize(Roles = "RestaurantOwner")]
+    [HasPermission(PermissionConstants.Vouchers.ManageRestaurant)]
     [HttpPost("/api/restaurant/vouchers")]
     public async Task<IActionResult> CreateRestaurantVoucher(
         [FromBody] CreateVoucherDto request,
@@ -139,7 +140,7 @@ public sealed class VoucherController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize(Roles = "RestaurantOwner")]
+    [HasPermission(PermissionConstants.Vouchers.ManageRestaurant)]
     [HttpPut("/api/restaurant/vouchers/{voucherId:guid}")]
     public async Task<IActionResult> UpdateRestaurantVoucher(
         Guid voucherId,
@@ -151,7 +152,7 @@ public sealed class VoucherController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize(Roles = "RestaurantOwner")]
+    [HasPermission(PermissionConstants.Vouchers.ManageRestaurant)]
     [HttpPatch("/api/restaurant/vouchers/{voucherId:guid}/toggle")]
     public async Task<IActionResult> ToggleRestaurantVoucher(
         Guid voucherId,
@@ -161,7 +162,7 @@ public sealed class VoucherController : ControllerBase
         return result.ToActionResult();
     }
 
-    [Authorize(Roles = "RestaurantOwner")]
+    [HasPermission(PermissionConstants.Vouchers.ManageRestaurant)]
     [HttpDelete("/api/restaurant/vouchers/{voucherId:guid}")]
     public async Task<IActionResult> DeleteRestaurantVoucher(
         Guid voucherId,

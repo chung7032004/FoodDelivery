@@ -480,9 +480,11 @@ public class FoodContext : DbContext
                 PermissionConstants.Orders.MarkAsReady,
                 PermissionConstants.Orders.MarkAsDelivered,
                 PermissionConstants.Orders.MarkPaymentComplete,
+                PermissionConstants.Orders.RetryDispatch,
 
                 // Quản lý quán
                 PermissionConstants.Restaurants.View,
+                PermissionConstants.Restaurants.Apply,
                 PermissionConstants.Restaurants.UpdateProfile,
                 PermissionConstants.Restaurants.ManageSettings,
                 PermissionConstants.Restaurants.ViewRevenue,
@@ -496,17 +498,29 @@ public class FoodContext : DbContext
                 // Quản lý khách hàng & đánh giá
                 PermissionConstants.Users.View,
                 PermissionConstants.Users.ManageReviews,
+                PermissionConstants.Review.View,
                 PermissionConstants.Review.Manage,
 
                 // Quản lý tài khoản
                 PermissionConstants.Accounts.View,
+                PermissionConstants.Accounts.ViewOwn,
                 PermissionConstants.Accounts.UpdateOwn,
                 PermissionConstants.Accounts.ChangePassword,
 
                 // Xem địa chỉ giao hàng
                 PermissionConstants.Address.View,
 
-                PermissionConstants.Orders.Cancel,            // Chủ quán phải được hủy đơn
+                // Voucher, Ví, Thông báo & Chat đơn hàng
+                PermissionConstants.Vouchers.Apply,
+                PermissionConstants.Vouchers.ViewRestaurant,
+                PermissionConstants.Vouchers.ManageRestaurant,
+                PermissionConstants.Wallet.View,
+                PermissionConstants.Notifications.View,
+                PermissionConstants.Notifications.MarkAsRead,
+                PermissionConstants.Notifications.Delete,
+                PermissionConstants.Chat.View,
+                PermissionConstants.Chat.Send,
+
                 PermissionConstants.Dashboard.ViewOwn,
             },
 
@@ -523,8 +537,17 @@ public class FoodContext : DbContext
                 PermissionConstants.Orders.ViewHistory,
                 PermissionConstants.Orders.Confirm,
                 PermissionConstants.Orders.UpdateStatus,
+                PermissionConstants.Orders.OutOfStock,
                 PermissionConstants.Orders.StartPreparing,
                 PermissionConstants.Orders.MarkAsReady,
+                PermissionConstants.Orders.RetryDispatch,
+                PermissionConstants.Orders.Cancel,            // Nhân viên hủy khi hết hàng
+
+                // Nhà hàng & Đánh giá
+                PermissionConstants.Restaurants.View,
+                PermissionConstants.Restaurants.Apply,
+                PermissionConstants.Review.View,
+                PermissionConstants.Dashboard.ViewOwn,
 
                 // Quản lý tài khoản
                 PermissionConstants.Accounts.View,
@@ -532,11 +555,19 @@ public class FoodContext : DbContext
                 PermissionConstants.Accounts.UpdateOwn,
                 PermissionConstants.Accounts.ChangePassword,
 
-                PermissionConstants.Orders.Cancel,            // Nhân viên hủy khi hết hàng
+                // Voucher, Ví, Thông báo & Chat đơn hàng
+                PermissionConstants.Vouchers.Apply,
+                PermissionConstants.Vouchers.ViewRestaurant,
+                PermissionConstants.Wallet.View,
+                PermissionConstants.Notifications.View,
+                PermissionConstants.Notifications.MarkAsRead,
+                PermissionConstants.Notifications.Delete,
+                PermissionConstants.Chat.View,
+                PermissionConstants.Chat.Send,
             },
 
-                // Shipper: Tài xế giao hàng
-                [Guid.Parse("44444444-4444-4444-4444-444444444444")] = new List<string>
+            // Shipper: Tài xế giao hàng
+            [Guid.Parse("44444444-4444-4444-4444-444444444444")] = new List<string>
             {
                 // Quản lý đơn hàng
                 PermissionConstants.Orders.View,
@@ -545,8 +576,21 @@ public class FoodContext : DbContext
                 PermissionConstants.Orders.MarkAsDelivered,
 
                 // Quản lý tài xế
+                PermissionConstants.Shippers.ApplyAsShipper,
                 PermissionConstants.Shippers.AcceptOrder,
                 PermissionConstants.Shippers.ViewDashboard,
+                PermissionConstants.Shippers.ViewAssignedOrders,
+                PermissionConstants.Shippers.ViewOrderDetails,
+                PermissionConstants.Shippers.ConfirmPickup,
+                PermissionConstants.Shippers.MarkDeliverySuccess,
+                PermissionConstants.Shippers.ViewDashboardStats,
+                PermissionConstants.Shippers.ViewDeliveryHistory,
+                PermissionConstants.Shippers.ProposeOrderChange,
+                PermissionConstants.Shippers.ViewProposals,
+                PermissionConstants.Shippers.CancelAssignedOrder,
+                PermissionConstants.Shippers.ViewEarnings,
+                PermissionConstants.Shippers.UpdateAvailability,
+                PermissionConstants.Shippers.UpdateLocation,
 
                 // Quản lý tài khoản
                 PermissionConstants.Accounts.View,
@@ -561,20 +605,16 @@ public class FoodContext : DbContext
                 PermissionConstants.Address.Delete,
                 PermissionConstants.Address.SetDefault,
                 PermissionConstants.Dashboard.ViewOwn,
-                
-                PermissionConstants.Shippers.AcceptOrder,             
-                PermissionConstants.Shippers.ViewAssignedOrders,
-                PermissionConstants.Shippers.ViewOrderDetails,
-                PermissionConstants.Shippers.ConfirmPickup,
-                PermissionConstants.Shippers.MarkDeliverySuccess,
-                PermissionConstants.Shippers.ViewDashboardStats,
-                PermissionConstants.Shippers.ViewDeliveryHistory,
-                PermissionConstants.Shippers.ProposeOrderChange,
-                PermissionConstants.Shippers.ViewProposals,
-                PermissionConstants.Shippers.CancelAssignedOrder,
-                PermissionConstants.Shippers.ViewEarnings,
-                PermissionConstants.Shippers.UpdateAvailability,
 
+                // Đăng ký nhà hàng, Voucher, Ví, Thông báo & Chat đơn hàng
+                PermissionConstants.Restaurants.Apply,
+                PermissionConstants.Vouchers.Apply,
+                PermissionConstants.Wallet.View,
+                PermissionConstants.Notifications.View,
+                PermissionConstants.Notifications.MarkAsRead,
+                PermissionConstants.Notifications.Delete,
+                PermissionConstants.Chat.View,
+                PermissionConstants.Chat.Send,
             },
 
             // Customer: Khách hàng
@@ -596,6 +636,7 @@ public class FoodContext : DbContext
                 PermissionConstants.Orders.View,
                 PermissionConstants.Orders.ViewHistory,
                 PermissionConstants.Orders.RespondToProposal,
+                PermissionConstants.Orders.Cancel,            // Khách tự hủy đơn chưa xác nhận
 
                 // Quản lý địa chỉ
                 PermissionConstants.Address.View,
@@ -615,9 +656,16 @@ public class FoodContext : DbContext
                 PermissionConstants.Accounts.UpdateOwn,
                 PermissionConstants.Accounts.ChangePassword,
 
-                PermissionConstants.Orders.Cancel,            // Khách tự hủy đơn chưa xác nhận
-
-                PermissionConstants.Shippers.ApplyAsShipper, // Khách hàng đăng ký làm shipper
+                // Đăng ký đối tác, Voucher, Ví, Thông báo & Chat đơn hàng
+                PermissionConstants.Shippers.ApplyAsShipper,
+                PermissionConstants.Restaurants.Apply,
+                PermissionConstants.Vouchers.Apply,
+                PermissionConstants.Wallet.View,
+                PermissionConstants.Notifications.View,
+                PermissionConstants.Notifications.MarkAsRead,
+                PermissionConstants.Notifications.Delete,
+                PermissionConstants.Chat.View,
+                PermissionConstants.Chat.Send,
             }
         };
         var rolePermissionData = new List<RolePermission>();

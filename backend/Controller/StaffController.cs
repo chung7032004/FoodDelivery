@@ -25,7 +25,7 @@ public class StaffController : ControllerBase
         _context = context;
     }
 
-    [HasPermission(PermissionConstants.Staffs.View)]
+    [HasPermission(PermissionConstants.Dashboard.ViewOwn)]
     [HttpGet("stats")]
     public async Task<IActionResult> GetDashboardStats()
     {
@@ -38,7 +38,7 @@ public class StaffController : ControllerBase
         return Ok(result);
     }
 
-    [HasPermission(PermissionConstants.Staffs.View)]
+    [HasPermission(PermissionConstants.Dashboard.ViewOwn)]
     [HttpGet("analytics")]
     public async Task<IActionResult> GetRestaurantAnalytics([FromQuery] string period = "daily")
     {
@@ -61,6 +61,7 @@ public class StaffController : ControllerBase
         return Ok(result);
     }
 
+    [HasPermission(PermissionConstants.Orders.ViewHistory)]
     [HttpGet("completed-orders")]
     public async Task<IActionResult> GetCompletedOrders([FromQuery] int days = 30)
     {
@@ -73,6 +74,7 @@ public class StaffController : ControllerBase
         return Ok(result);
     }
 
+    [HasPermission(PermissionConstants.Review.View)]
     [HttpGet("reviews")]
     public async Task<IActionResult> GetReviews([FromQuery] int? rating = null)
     {
@@ -85,6 +87,7 @@ public class StaffController : ControllerBase
         return Ok(result);
     }
 
+    [HasPermission(PermissionConstants.Orders.View)]
     [HttpGet("orders/{orderId}")]
     public async Task<IActionResult> GetOrderDetails([FromRoute] Guid orderId)
     {
@@ -97,6 +100,7 @@ public class StaffController : ControllerBase
         return Ok(result);
     }
 
+    [HasPermission(PermissionConstants.Orders.UpdateStatus)]
     [HttpPut("orders/{orderId}/status")]
     public async Task<IActionResult> UpdateOrderStatus([FromRoute] Guid orderId, [FromBody] UpdateOrderStatusRequest request)
     {
@@ -109,6 +113,7 @@ public class StaffController : ControllerBase
         return Ok(result);
     }
 
+    [HasPermission(PermissionConstants.Accounts.ViewOwn)]
     [HttpGet("profile")]
     public async Task<IActionResult> GetProfile()
     {
@@ -122,6 +127,7 @@ public class StaffController : ControllerBase
     }
 
     // Helper endpoint to initialize staff for current user (for testing/setup)
+    [HasPermission(PermissionConstants.Staffs.Create)]
     [HttpPost("initialize")]
     public async Task<IActionResult> InitializeStaffProfile()
     {
@@ -153,6 +159,7 @@ public class StaffController : ControllerBase
         return Ok(new { message = "Staff profile created successfully", data = staff });
     }
 
+    [HasPermission(PermissionConstants.Orders.Confirm)]
     [HttpPost("orders/{orderId}/confirm")]
     public async Task<IActionResult> ConfirmOrder([FromRoute] Guid orderId, [FromQuery] int? prepMinutes = null)
     {
@@ -165,6 +172,7 @@ public class StaffController : ControllerBase
         return Ok(result);
     }
 
+    [HasPermission(PermissionConstants.Orders.StartPreparing)]
     [HttpPost("orders/{orderId}/start-preparing")]
     public async Task<IActionResult> StartPreparingOrder([FromRoute] Guid orderId)
     {
@@ -177,6 +185,7 @@ public class StaffController : ControllerBase
         return Ok(result);
     }
 
+    [HasPermission(PermissionConstants.Orders.MarkAsReady)]
     [HttpPost("orders/{orderId}/mark-ready")]
     public async Task<IActionResult> MarkOrderReady([FromRoute] Guid orderId)
     {
@@ -189,6 +198,7 @@ public class StaffController : ControllerBase
         return Ok(result);
     }
 
+    [HasPermission(PermissionConstants.Orders.UpdateStatus)]
     [HttpPost("orders/{orderId}/report-issue")]
     public async Task<IActionResult> ReportOrderIssue([FromRoute] Guid orderId, [FromBody] ReportIssueRequest request)
     {
@@ -201,6 +211,7 @@ public class StaffController : ControllerBase
         return Ok(result);
     }
 
+    [HasPermission(PermissionConstants.Orders.OutOfStock)]
     [HttpPost("orders/{orderId}/report-out-of-stock")]
     public async Task<IActionResult> ReportOutOfStock(
         [FromRoute] Guid orderId,
@@ -218,6 +229,7 @@ public class StaffController : ControllerBase
         return Ok(result);
     }
 
+    [HasPermission(PermissionConstants.Orders.Cancel)]
     [HttpPost("orders/{orderId}/cancel")]
     public async Task<IActionResult> CancelOrder(
         [FromRoute] Guid orderId,

@@ -16,19 +16,22 @@ public class RestaurantService : IRestaurantService
     private readonly IRoleRepository _roleRepository;
     private readonly INotificationService _notificationService;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IPermissionService? _permissionService;
 
     public RestaurantService(
         IRestaurantRepository restaurantRepository,
         IUserRepository userRepository,
         IRoleRepository roleRepository,
         INotificationService notificationService,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IPermissionService? permissionService = null)
     {
         _restaurantRepository = restaurantRepository;
         _userRepository = userRepository;
         _roleRepository = roleRepository;
         _notificationService = notificationService;
         _unitOfWork = unitOfWork;
+        _permissionService = permissionService;
     }
 
     private async Task NotifyAdminsAsync(string restaurantName)
@@ -142,6 +145,8 @@ public class RestaurantService : IRestaurantService
         restaurant.UpdatedAt = DateTime.UtcNow;
         await _restaurantRepository.UpdateAsync(restaurant);
         await _unitOfWork.SaveChangesAsync();
+        if (_permissionService is not null)
+            await _permissionService.InvalidateCacheAsync(restaurant.OwnerId);
         return Result.Success();
     }
 
@@ -158,6 +163,8 @@ public class RestaurantService : IRestaurantService
         restaurant.UpdatedAt = DateTime.UtcNow;
         await _restaurantRepository.UpdateAsync(restaurant);
         await _unitOfWork.SaveChangesAsync();
+        if (_permissionService is not null)
+            await _permissionService.InvalidateCacheAsync(restaurant.OwnerId);
         return Result.Success();
     }
 
@@ -198,6 +205,8 @@ public class RestaurantService : IRestaurantService
         restaurant.UpdatedAt = DateTime.UtcNow;
         await _restaurantRepository.UpdateAsync(restaurant);
         await _unitOfWork.SaveChangesAsync();
+        if (_permissionService is not null)
+            await _permissionService.InvalidateCacheAsync(restaurant.OwnerId);
         return Result.Success();
     }
 
@@ -347,6 +356,8 @@ public class RestaurantService : IRestaurantService
         restaurant.UpdatedAt = DateTime.UtcNow;
         await _restaurantRepository.UpdateAsync(restaurant);
         await _unitOfWork.SaveChangesAsync();
+        if (_permissionService is not null)
+            await _permissionService.InvalidateCacheAsync(restaurant.OwnerId);
         await _notificationService.CreateNotificationAsync(restaurant.OwnerId, new NotificationRequest
         {
             Title = request.IsApproved ? "Hồ sơ nhà hàng đã được duyệt" : "Hồ sơ nhà hàng bị từ chối",

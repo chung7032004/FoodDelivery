@@ -19,15 +19,18 @@ public class UserRoleAccessService : IUserRoleAccessService
     private readonly IUserRoleAccessRepository _repository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
+    private readonly IPermissionService? _permissionService;
 
     public UserRoleAccessService(
         IUserRoleAccessRepository repository,
         IUnitOfWork unitOfWork,
-        INotificationService notificationService)
+        INotificationService notificationService,
+        IPermissionService? permissionService = null)
     {
         _repository = repository;
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
+        _permissionService = permissionService;
     }
 
     public async Task<Result> SuspendRoleAsync(Guid userId, Guid adminId, string roleName, SuspendUserRoleRequest request)
@@ -83,6 +86,8 @@ public class UserRoleAccessService : IUserRoleAccessService
             IsActive = true
         });
         await _unitOfWork.SaveChangesAsync();
+        if (_permissionService is not null)
+            await _permissionService.InvalidateCacheAsync(userId);
         await _notificationService.CreateNotificationAsync(userId, new NotificationRequest
         {
             Title = $"Quyền {canonicalRoleName} đã bị thu hồi",
@@ -207,6 +212,8 @@ public class UserRoleAccessService : IUserRoleAccessService
         }
 
         await _unitOfWork.SaveChangesAsync();
+        if (request.IsApproved && _permissionService is not null)
+            await _permissionService.InvalidateCacheAsync(appeal.Restriction.UserId);
         await _notificationService.CreateNotificationAsync(appeal.Restriction.UserId, new NotificationRequest
         {
             Title = request.IsApproved ? "Khiếu nại đã được chấp thuận" : "Khiếu nại đã bị từ chối",
