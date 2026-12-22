@@ -4,6 +4,7 @@ using FoodDelivery.Extensions;
 using FoodDelivery.Service.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PermissionConstants = FoodDelivery.Constants.Permissions;
 
 namespace FoodDelivery.Controllers;
 
@@ -20,6 +21,7 @@ public class OrderChatController : ControllerBase
     }
 
     [HttpGet("channels")]
+    [HasPermission(PermissionConstants.Chat.View)]
     public async Task<IActionResult> GetChannels(Guid orderId, CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
@@ -29,6 +31,7 @@ public class OrderChatController : ControllerBase
     }
 
     [HttpGet("{channel:int}")]
+    [HasPermission(PermissionConstants.Chat.View)]
     public async Task<IActionResult> GetChatRoom(Guid orderId, int channel, CancellationToken cancellationToken)
     {
         if (!Enum.IsDefined(typeof(OrderChatChannel), channel))
@@ -46,6 +49,7 @@ public class OrderChatController : ControllerBase
     }
 
     [HttpPost("{channel:int}/messages")]
+    [HasPermission(PermissionConstants.Chat.Send)]
     public async Task<IActionResult> SendMessage(
         Guid orderId,
         int channel,

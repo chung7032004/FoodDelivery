@@ -1,6 +1,7 @@
-using System.Security.Claims;
+using FoodDelivery.Extensions;
 using FoodDelivery.Service.Interfaces;
 using Microsoft.AspNetCore.Authorization;
+
 public class PermissionHandler : AuthorizationHandler<PermissionRequirement>
 {
     private readonly IPermissionService _permissionService;
@@ -8,13 +9,11 @@ public class PermissionHandler : AuthorizationHandler<PermissionRequirement>
     {
         _permissionService = permissionService;
     }
-    protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context , PermissionRequirement requirement)
+    protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
     {
-        // Lấy userId từ JWT claim
-        var userIdClaim = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        if(userIdClaim == null || !Guid.TryParse(userIdClaim, out var userId))
+        if (!context.User.TryGetUserId(out var userId))
         {
-            return ;
+            return;
         }
         if (await _permissionService.HasPermissionAsync(userId, requirement.Permission))
         {

@@ -216,7 +216,7 @@ namespace FoodDelivery.Controllers
         }
 
         [HttpPut("location")]
-        [Authorize(Roles = "Shipper")]
+        [HasPermission(PermissionConstants.Shippers.UpdateLocation)]
         public async Task<IActionResult> UpdateLocation(
             [FromBody] UpdateShipperLocationDto request,
             CancellationToken cancellationToken)
@@ -227,7 +227,7 @@ namespace FoodDelivery.Controllers
         }
 
         [HttpGet("offers/current")]
-        [Authorize(Roles = "Shipper")]
+        [HasPermission(PermissionConstants.Shippers.AcceptOrder)]
         public async Task<IActionResult> GetCurrentOffer(CancellationToken cancellationToken)
         {
             var result = await _automationService.GetCurrentOfferForShipperAsync(
@@ -236,7 +236,7 @@ namespace FoodDelivery.Controllers
         }
 
         [HttpPost("orders/{orderId:guid}/offer/accept")]
-        [Authorize(Roles = "Shipper")]
+        [HasPermission(PermissionConstants.Shippers.AcceptOrder)]
         public async Task<IActionResult> AcceptOffer(Guid orderId, CancellationToken cancellationToken)
         {
             var result = await _automationService.AcceptOfferAsync(
@@ -245,7 +245,7 @@ namespace FoodDelivery.Controllers
         }
 
         [HttpPost("orders/{orderId:guid}/offer/reject")]
-        [Authorize(Roles = "Shipper")]
+        [HasPermission(PermissionConstants.Shippers.AcceptOrder)]
         public async Task<IActionResult> RejectOffer(
             Guid orderId,
             [FromBody] RejectOfferRequestDto? request,

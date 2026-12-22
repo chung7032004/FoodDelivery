@@ -133,7 +133,7 @@ using PermissionConstants = FoodDelivery.Constants.Permissions;
             return result.ToActionResult();
         }
 
-        [HasPermission(PermissionConstants.Products.UpdateCostPrice)]
+        [HasPermission(PermissionConstants.Products.Edit)]
         [HttpPut("{id}")]
         [Consumes("multipart/form-data")]
         public async Task<IActionResult> Update(Guid id, [FromForm] ProductUpdateDto dto)

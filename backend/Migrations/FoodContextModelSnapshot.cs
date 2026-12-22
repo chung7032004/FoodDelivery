@@ -781,10 +781,50 @@ namespace FoodDelivery.Migrations
                         },
                         new
                         {
+                            Id = new Guid("950179b9-9a0e-ef4d-7e56-be76eb4a4c13"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Orders - RetryDispatch",
+                            Name = "Permissions.Orders.RetryDispatch",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("d0748024-fa14-011d-6fa6-97f8f65c52e6"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Orders - CancelByAdmin",
+                            Name = "Permissions.Orders.CancelByAdmin",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
                             Id = new Guid("745be01f-d2c8-8cca-6684-f322171229ff"),
                             CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             Description = "Quyền cho Restaurants - View",
                             Name = "Permissions.Restaurants.View",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("a630c8f4-0966-fb44-d9c5-0aff2ea66cca"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Restaurants - Apply",
+                            Name = "Permissions.Restaurants.Apply",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("a1cbf5b1-5837-3bd0-8dc7-fe4106f4106b"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Restaurants - ViewApplications",
+                            Name = "Permissions.Restaurants.ViewApplications",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("142e0285-f45c-82e6-a240-07fa79eaef23"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Restaurants - ReviewApplications",
+                            Name = "Permissions.Restaurants.ReviewApplications",
                             UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
                         },
                         new
@@ -993,6 +1033,14 @@ namespace FoodDelivery.Migrations
                             CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             Description = "Quyền cho Shippers - UpdateAvailability",
                             Name = "Permissions.Shippers.UpdateAvailability",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("0aefa4d0-de1d-0903-8b5d-95d0e63635dc"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Shippers - UpdateLocation",
+                            Name = "Permissions.Shippers.UpdateLocation",
                             UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
                         },
                         new
@@ -1257,6 +1305,62 @@ namespace FoodDelivery.Migrations
                             CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             Description = "Quyền cho Dashboard - ViewSystem",
                             Name = "Permissions.Dashboard.ViewSystem",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("095a42ff-cfd7-6384-b3c7-f5543ffcfcfc"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Vouchers - Apply",
+                            Name = "Permissions.Vouchers.Apply",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("073c61a6-b365-a417-6f04-364d7cab4092"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Vouchers - ManagePlatform",
+                            Name = "Permissions.Vouchers.ManagePlatform",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("133960fe-621b-ffdf-c9ab-60f22e993c34"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Vouchers - ViewRestaurant",
+                            Name = "Permissions.Vouchers.ViewRestaurant",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("4704a4e6-90b0-a88b-9ff2-cfacc8af6130"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Vouchers - ManageRestaurant",
+                            Name = "Permissions.Vouchers.ManageRestaurant",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("2186640f-916d-02d0-501e-e4b1fa472591"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Wallet - View",
+                            Name = "Permissions.Wallet.View",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("16d36f44-a5a6-c00b-4359-5064850ddfdd"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Chat - View",
+                            Name = "Permissions.Chat.View",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("16903ea9-34cc-fc4e-d906-c81150eab04b"),
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Quyền cho Chat - Send",
+                            Name = "Permissions.Chat.Send",
                             UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
                         });
                 });
@@ -1666,7 +1770,32 @@ namespace FoodDelivery.Migrations
                         new
                         {
                             RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("950179b9-9a0e-ef4d-7e56-be76eb4a4c13")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("d0748024-fa14-011d-6fa6-97f8f65c52e6")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
                             PermissionId = new Guid("745be01f-d2c8-8cca-6684-f322171229ff")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("a630c8f4-0966-fb44-d9c5-0aff2ea66cca")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("a1cbf5b1-5837-3bd0-8dc7-fe4106f4106b")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("142e0285-f45c-82e6-a240-07fa79eaef23")
                         },
                         new
                         {
@@ -1797,6 +1926,11 @@ namespace FoodDelivery.Migrations
                         {
                             RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
                             PermissionId = new Guid("3b3a1dbb-a477-6322-4580-4ff269a0591d")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("0aefa4d0-de1d-0903-8b5d-95d0e63635dc")
                         },
                         new
                         {
@@ -1965,6 +2099,41 @@ namespace FoodDelivery.Migrations
                         },
                         new
                         {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("095a42ff-cfd7-6384-b3c7-f5543ffcfcfc")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("073c61a6-b365-a417-6f04-364d7cab4092")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("133960fe-621b-ffdf-c9ab-60f22e993c34")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("4704a4e6-90b0-a88b-9ff2-cfacc8af6130")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("2186640f-916d-02d0-501e-e4b1fa472591")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("16d36f44-a5a6-c00b-4359-5064850ddfdd")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("11111111-1111-1111-1111-111111111111"),
+                            PermissionId = new Guid("16903ea9-34cc-fc4e-d906-c81150eab04b")
+                        },
+                        new
+                        {
                             RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
                             PermissionId = new Guid("4a5e57f9-7371-ff34-a7c0-e6cf47f912c8")
                         },
@@ -2086,7 +2255,17 @@ namespace FoodDelivery.Migrations
                         new
                         {
                             RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("950179b9-9a0e-ef4d-7e56-be76eb4a4c13")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
                             PermissionId = new Guid("745be01f-d2c8-8cca-6684-f322171229ff")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("a630c8f4-0966-fb44-d9c5-0aff2ea66cca")
                         },
                         new
                         {
@@ -2136,12 +2315,22 @@ namespace FoodDelivery.Migrations
                         new
                         {
                             RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("1b25fc03-7ad1-c69c-dae0-25daab39a24b")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
                             PermissionId = new Guid("fea911ea-a325-1e7e-8feb-866ad4a9a5c4")
                         },
                         new
                         {
                             RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
                             PermissionId = new Guid("454b45b2-c9b0-ba27-b071-88c7ce4f9821")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("db454c1f-a726-589d-5585-7ee8c79c3434")
                         },
                         new
                         {
@@ -2157,6 +2346,51 @@ namespace FoodDelivery.Migrations
                         {
                             RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
                             PermissionId = new Guid("62bf81bb-b05b-3dab-ab8e-46f87cf16bbf")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("095a42ff-cfd7-6384-b3c7-f5543ffcfcfc")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("133960fe-621b-ffdf-c9ab-60f22e993c34")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("4704a4e6-90b0-a88b-9ff2-cfacc8af6130")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("2186640f-916d-02d0-501e-e4b1fa472591")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("924c4e8c-1963-ec6b-7602-4a7700971a14")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("ee00f29c-4500-640d-cb1d-8909ae281747")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("5273f960-e88a-b69b-c87c-aa16332b9d5d")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("16d36f44-a5a6-c00b-4359-5064850ddfdd")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("22222222-2222-2222-2222-222222222222"),
+                            PermissionId = new Guid("16903ea9-34cc-fc4e-d906-c81150eab04b")
                         },
                         new
                         {
@@ -2201,12 +2435,47 @@ namespace FoodDelivery.Migrations
                         new
                         {
                             RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("0798cb38-d699-bcc8-774f-87ac16dcb56d")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
                             PermissionId = new Guid("416c3b00-b88a-f2d6-0f98-edd2530f4cfd")
                         },
                         new
                         {
                             RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
                             PermissionId = new Guid("ec601469-ca78-db72-cd02-248fd76a3558")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("950179b9-9a0e-ef4d-7e56-be76eb4a4c13")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("19bddbc6-bc3d-33b5-9a93-ac104667687f")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("745be01f-d2c8-8cca-6684-f322171229ff")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("a630c8f4-0966-fb44-d9c5-0aff2ea66cca")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("1b25fc03-7ad1-c69c-dae0-25daab39a24b")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("d8d648d0-c0f5-523a-3dda-d95613982d96")
                         },
                         new
                         {
@@ -2231,7 +2500,42 @@ namespace FoodDelivery.Migrations
                         new
                         {
                             RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
-                            PermissionId = new Guid("19bddbc6-bc3d-33b5-9a93-ac104667687f")
+                            PermissionId = new Guid("095a42ff-cfd7-6384-b3c7-f5543ffcfcfc")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("133960fe-621b-ffdf-c9ab-60f22e993c34")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("2186640f-916d-02d0-501e-e4b1fa472591")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("924c4e8c-1963-ec6b-7602-4a7700971a14")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("ee00f29c-4500-640d-cb1d-8909ae281747")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("5273f960-e88a-b69b-c87c-aa16332b9d5d")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("16d36f44-a5a6-c00b-4359-5064850ddfdd")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("33333333-3333-3333-3333-333333333333"),
+                            PermissionId = new Guid("16903ea9-34cc-fc4e-d906-c81150eab04b")
                         },
                         new
                         {
@@ -2256,62 +2560,17 @@ namespace FoodDelivery.Migrations
                         new
                         {
                             RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("979367dc-0890-f8d6-dbf6-b999ac3b0b0d")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
                             PermissionId = new Guid("40486d09-d640-93b6-125b-742b3fb9c30a")
                         },
                         new
                         {
                             RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
                             PermissionId = new Guid("ff561daf-dec8-466f-18e4-4ad43906fb2f")
-                        },
-                        new
-                        {
-                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
-                            PermissionId = new Guid("454b45b2-c9b0-ba27-b071-88c7ce4f9821")
-                        },
-                        new
-                        {
-                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
-                            PermissionId = new Guid("db454c1f-a726-589d-5585-7ee8c79c3434")
-                        },
-                        new
-                        {
-                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
-                            PermissionId = new Guid("21bd6ce0-657d-9610-2fc5-34caf572fbe8")
-                        },
-                        new
-                        {
-                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
-                            PermissionId = new Guid("4c77f9fc-e86f-78b8-c88b-a2df097f6bd3")
-                        },
-                        new
-                        {
-                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
-                            PermissionId = new Guid("62bf81bb-b05b-3dab-ab8e-46f87cf16bbf")
-                        },
-                        new
-                        {
-                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
-                            PermissionId = new Guid("e827ae98-f118-1f4e-e890-4cb036aba6b8")
-                        },
-                        new
-                        {
-                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
-                            PermissionId = new Guid("f8edc86c-8f35-bc18-75a5-17cfec2310f0")
-                        },
-                        new
-                        {
-                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
-                            PermissionId = new Guid("c4bdb36c-4205-1966-10fc-6b5701a69c42")
-                        },
-                        new
-                        {
-                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
-                            PermissionId = new Guid("e35c101b-a88c-8804-7ccb-6f0c2a5cf1e1")
-                        },
-                        new
-                        {
-                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
-                            PermissionId = new Guid("d8d648d0-c0f5-523a-3dda-d95613982d96")
                         },
                         new
                         {
@@ -2370,6 +2629,101 @@ namespace FoodDelivery.Migrations
                         },
                         new
                         {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("0aefa4d0-de1d-0903-8b5d-95d0e63635dc")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("454b45b2-c9b0-ba27-b071-88c7ce4f9821")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("db454c1f-a726-589d-5585-7ee8c79c3434")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("21bd6ce0-657d-9610-2fc5-34caf572fbe8")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("4c77f9fc-e86f-78b8-c88b-a2df097f6bd3")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("62bf81bb-b05b-3dab-ab8e-46f87cf16bbf")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("e827ae98-f118-1f4e-e890-4cb036aba6b8")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("f8edc86c-8f35-bc18-75a5-17cfec2310f0")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("c4bdb36c-4205-1966-10fc-6b5701a69c42")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("e35c101b-a88c-8804-7ccb-6f0c2a5cf1e1")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("d8d648d0-c0f5-523a-3dda-d95613982d96")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("a630c8f4-0966-fb44-d9c5-0aff2ea66cca")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("095a42ff-cfd7-6384-b3c7-f5543ffcfcfc")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("2186640f-916d-02d0-501e-e4b1fa472591")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("924c4e8c-1963-ec6b-7602-4a7700971a14")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("ee00f29c-4500-640d-cb1d-8909ae281747")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("5273f960-e88a-b69b-c87c-aa16332b9d5d")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("16d36f44-a5a6-c00b-4359-5064850ddfdd")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("44444444-4444-4444-4444-444444444444"),
+                            PermissionId = new Guid("16903ea9-34cc-fc4e-d906-c81150eab04b")
+                        },
+                        new
+                        {
                             RoleId = new Guid("55555555-5555-5555-5555-555555555555"),
                             PermissionId = new Guid("4a5e57f9-7371-ff34-a7c0-e6cf47f912c8")
                         },
@@ -2422,6 +2776,11 @@ namespace FoodDelivery.Migrations
                         {
                             RoleId = new Guid("55555555-5555-5555-5555-555555555555"),
                             PermissionId = new Guid("7c06b883-0b51-f2eb-74b0-435447264e2f")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("55555555-5555-5555-5555-555555555555"),
+                            PermissionId = new Guid("19bddbc6-bc3d-33b5-9a93-ac104667687f")
                         },
                         new
                         {
@@ -2486,12 +2845,47 @@ namespace FoodDelivery.Migrations
                         new
                         {
                             RoleId = new Guid("55555555-5555-5555-5555-555555555555"),
-                            PermissionId = new Guid("19bddbc6-bc3d-33b5-9a93-ac104667687f")
+                            PermissionId = new Guid("979367dc-0890-f8d6-dbf6-b999ac3b0b0d")
                         },
                         new
                         {
                             RoleId = new Guid("55555555-5555-5555-5555-555555555555"),
-                            PermissionId = new Guid("979367dc-0890-f8d6-dbf6-b999ac3b0b0d")
+                            PermissionId = new Guid("a630c8f4-0966-fb44-d9c5-0aff2ea66cca")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("55555555-5555-5555-5555-555555555555"),
+                            PermissionId = new Guid("095a42ff-cfd7-6384-b3c7-f5543ffcfcfc")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("55555555-5555-5555-5555-555555555555"),
+                            PermissionId = new Guid("2186640f-916d-02d0-501e-e4b1fa472591")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("55555555-5555-5555-5555-555555555555"),
+                            PermissionId = new Guid("924c4e8c-1963-ec6b-7602-4a7700971a14")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("55555555-5555-5555-5555-555555555555"),
+                            PermissionId = new Guid("ee00f29c-4500-640d-cb1d-8909ae281747")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("55555555-5555-5555-5555-555555555555"),
+                            PermissionId = new Guid("5273f960-e88a-b69b-c87c-aa16332b9d5d")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("55555555-5555-5555-5555-555555555555"),
+                            PermissionId = new Guid("16d36f44-a5a6-c00b-4359-5064850ddfdd")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("55555555-5555-5555-5555-555555555555"),
+                            PermissionId = new Guid("16903ea9-34cc-fc4e-d906-c81150eab04b")
                         });
                 });
 

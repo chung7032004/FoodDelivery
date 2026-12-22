@@ -3,6 +3,7 @@ using FoodDelivery.Extensions;
 using FoodDelivery.Service.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PermissionConstants = FoodDelivery.Constants.Permissions;
 
 namespace FoodDelivery.Controllers;
 
@@ -19,6 +20,7 @@ public class NotificationController : ControllerBase
     }
 
     [HttpGet("")]
+    [HasPermission(PermissionConstants.Notifications.View)]
     public async Task<IActionResult> GetNotifications([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 20)
     {
         var userId = User.GetUserId();
@@ -27,6 +29,7 @@ public class NotificationController : ControllerBase
     }
 
     [HttpGet("unread")]
+    [HasPermission(PermissionConstants.Notifications.View)]
     public async Task<IActionResult> GetUnreadNotifications()
     {
         var userId = User.GetUserId();
@@ -35,14 +38,16 @@ public class NotificationController : ControllerBase
     }
 
     [HttpGet("unread-count")]
+    [HasPermission(PermissionConstants.Notifications.View)]
     public async Task<IActionResult> GetUnreadCount()
     {
         var userId = User.GetUserId();
-        var result = await _notificationService.GetUnreadCountAsync(userId);    
+        var result = await _notificationService.GetUnreadCountAsync(userId);
         return result.ToActionResult();
     }
 
     [HttpGet("{notificationId}")]
+    [HasPermission(PermissionConstants.Notifications.View)]
     public async Task<IActionResult> GetNotificationById([FromRoute] Guid notificationId)
     {
         var userId = User.GetUserId();
@@ -51,7 +56,7 @@ public class NotificationController : ControllerBase
     }
 
     [HttpPost("")]
-    [Authorize(Roles = "Admin")]
+    [HasPermission(PermissionConstants.Notifications.Send)]
     public async Task<IActionResult> CreateNotification([FromBody] NotificationRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Message))
@@ -68,6 +73,7 @@ public class NotificationController : ControllerBase
     }
 
     [HttpPut("{notificationId}/read")]
+    [HasPermission(PermissionConstants.Notifications.MarkAsRead)]
     public async Task<IActionResult> MarkAsRead([FromRoute] Guid notificationId)
     {
         var userId = User.GetUserId();
@@ -76,6 +82,7 @@ public class NotificationController : ControllerBase
     }
 
     [HttpPut("mark-all-read")]
+    [HasPermission(PermissionConstants.Notifications.MarkAsRead)]
     public async Task<IActionResult> MarkAllAsRead()
     {
         var userId = User.GetUserId();
@@ -85,6 +92,7 @@ public class NotificationController : ControllerBase
 
 
     [HttpDelete("{notificationId}")]
+    [HasPermission(PermissionConstants.Notifications.Delete)]
     public async Task<IActionResult> DeleteNotification([FromRoute] Guid notificationId)
     {
         var userId = User.GetUserId();

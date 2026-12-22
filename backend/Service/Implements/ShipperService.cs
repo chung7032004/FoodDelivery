@@ -23,6 +23,7 @@ namespace FoodDelivery.Service.Implements
         private readonly IUnitOfWork _unitOfWork;
         private readonly IOrderAutomationService? _orderAutomationService;
         private readonly IOrderChatService? _orderChatService;
+        private readonly IPermissionService? _permissionService;
 
         public ShipperService(
             IShipperRepository shipperRepository,
@@ -34,7 +35,8 @@ namespace FoodDelivery.Service.Implements
             IRestaurantRepository restaurantRepository,
             IUnitOfWork unitOfWork,
             IOrderAutomationService? orderAutomationService = null,
-            IOrderChatService? orderChatService = null)
+            IOrderChatService? orderChatService = null,
+            IPermissionService? permissionService = null)
         {
             _shipperRepository = shipperRepository;
             _roleRepository = roleRepository;
@@ -46,6 +48,7 @@ namespace FoodDelivery.Service.Implements
             _unitOfWork = unitOfWork;
             _orderAutomationService = orderAutomationService;
             _orderChatService = orderChatService;
+            _permissionService = permissionService;
         }
 
         private async Task CreateRequiredNotificationAsync(Guid userId, NotificationRequest request)
@@ -256,6 +259,8 @@ namespace FoodDelivery.Service.Implements
             shipper.UpdatedAt         = DateTime.UtcNow;
 
             await _unitOfWork.SaveChangesAsync();
+            if (dto.IsApproved && _permissionService is not null)
+                await _permissionService.InvalidateCacheAsync(shipper.UserId);
             await _notificationService.CreateNotificationAsync(shipper.UserId, new NotificationRequest
             {
                 Title = dto.IsApproved ? "Hồ sơ shipper đã được duyệt" : "Hồ sơ shipper bị từ chối",

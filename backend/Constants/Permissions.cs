@@ -39,12 +39,17 @@ namespace FoodDelivery.Constants
             public const string MarkAsReady = "Permissions.Orders.MarkAsReady"; // Đánh dấu món đã xong (Admin)
             public const string MarkAsDelivered = "Permissions.Orders.MarkAsDelivered"; // Đánh dấu đã giao (Shipper)
             public const string MarkPaymentComplete = "Permissions.Orders.MarkPaymentComplete"; // Đánh dấu đã thanh toán (Admin)
+            public const string RetryDispatch = "Permissions.Orders.RetryDispatch"; // Kích hoạt tìm lại tài xế
+            public const string CancelByAdmin = "Permissions.Orders.CancelByAdmin"; // Admin hủy đơn hàng
         }
 
         // 3. Quản lý Quán (Multi-tenant)
         public static class Restaurants
         {
             public const string View = "Permissions.Restaurants.View";
+            public const string Apply = "Permissions.Restaurants.Apply"; // Đăng ký mở quán & xem hồ sơ đăng ký của mình
+            public const string ViewApplications = "Permissions.Restaurants.ViewApplications"; // Admin xem danh sách nhà hàng / hồ sơ đăng ký
+            public const string ReviewApplications = "Permissions.Restaurants.ReviewApplications"; // Admin duyệt hoặc từ chối hồ sơ nhà hàng
             public const string UpdateProfile = "Permissions.Restaurants.UpdateProfile";
             public const string ManageSettings = "Permissions.Restaurants.ManageSettings"; // Cài đặt giờ đóng/mở cửa, phí dịch vụ
             public const string ViewRevenue = "Permissions.Restaurants.ViewRevenue"; // Xem báo cáo doanh thu quán
@@ -85,6 +90,7 @@ namespace FoodDelivery.Constants
             public const string CancelAssignedOrder = "Permissions.Shippers.CancelAssignedOrder"; // Hủy đơn đã nhận (trong trường hợp bất khả kháng)
             public const string ViewEarnings = "Permissions.Shippers.ViewEarnings"; // Xem báo cáo thu nhập cá nhân
             public const string UpdateAvailability = "Permissions.Shippers.UpdateAvailability"; // Cập nhật trạng thái sẵn sàng nhận đơn (Online/Offline)
+            public const string UpdateLocation = "Permissions.Shippers.UpdateLocation"; // Cập nhật tọa độ GPS thời gian thực
         }
 
         // 6. Quản lý Khách hàng & Phản hồi
@@ -146,8 +152,27 @@ namespace FoodDelivery.Constants
 
         public static class Dashboard
         {
-            public const string ViewOwn = "Permissions.Dashboard.ViewOwn";       // Owner xem dashboard quán mình
+            public const string ViewOwn = "Permissions.Dashboard.ViewOwn";       // Owner/Staff/Shipper xem dashboard của mình
             public const string ViewSystem = "Permissions.Dashboard.ViewSystem"; // Admin xem toàn hệ thống
+        }
+
+        public static class Vouchers
+        {
+            public const string Apply = "Permissions.Vouchers.Apply";                       // Xem voucher khả dụng & xem trước giảm giá khi đặt đơn
+            public const string ManagePlatform = "Permissions.Vouchers.ManagePlatform";     // Admin quản lý voucher toàn sàn
+            public const string ViewRestaurant = "Permissions.Vouchers.ViewRestaurant";     // Chủ quán / nhân viên xem voucher của quán
+            public const string ManageRestaurant = "Permissions.Vouchers.ManageRestaurant"; // Chủ quán tạo/sửa/xóa voucher của quán
+        }
+
+        public static class Wallet
+        {
+            public const string View = "Permissions.Wallet.View"; // Xem số dư & lịch sử giao dịch ví cá nhân
+        }
+
+        public static class Chat
+        {
+            public const string View = "Permissions.Chat.View"; // Xem phòng chat & lịch sử tin nhắn đơn hàng
+            public const string Send = "Permissions.Chat.Send"; // Gửi tin nhắn trong phòng chat đơn hàng
         }
     }
 }

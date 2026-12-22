@@ -85,7 +85,7 @@ public class OrdersController : ControllerBase
         return result.ToActionResult();
     }
     [HttpGet("orders/{orderId}/tracking")]
-    [Authorize]
+    [HasPermission(PermissionConstants.Orders.View)]
     public async Task<IActionResult> GetOrderTracking(Guid orderId, CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
@@ -95,7 +95,7 @@ public class OrdersController : ControllerBase
     }
 
     [HttpPost("orders/{orderId}/retry-dispatch")]
-    [Authorize(Roles = "Admin,RestaurantOwner,RestaurantStaff")]
+    [HasPermission(PermissionConstants.Orders.RetryDispatch)]
     public async Task<IActionResult> RetryDispatch(Guid orderId, CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
@@ -174,8 +174,7 @@ public class OrdersController : ControllerBase
     }
     
     [HttpPost("admin/orders/{orderId}/cancel")]
-    [HasPermission(PermissionConstants.Orders.Cancel)]
-    [Authorize(Roles = "Admin")]
+    [HasPermission(PermissionConstants.Orders.CancelByAdmin)]
     public async Task<IActionResult> CancelByAdmin(Guid orderId, [FromBody] CancelOrderRequestDto request)
     {
         var adminId = User.GetUserId();
