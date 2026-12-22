@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Check, ChefHat, ClipboardList, Clock3, PackageCheck, Phone, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, Check, ChefHat, ClipboardList, Clock3, MessageCircle, PackageCheck, Phone, RefreshCw, Search } from 'lucide-react';
 import { RestaurantLayout } from './RestaurantLayout';
 import { EmptyState, LoadingState, PageHeader, Panel } from '@/components/admin/AdminUI';
 import { RestaurantOrder, staffService } from '@/services/staff.service';
 import { trackingService } from '@/services/tracking.service';
 import { CancelOrderModal } from '@/components/modals/CancelOrderModal';
+import { OrderChatModal } from '@/components/modals/OrderChatModal';
+import { ORDER_CHAT_CHANNEL } from '@/types';
 import Input from '@/components/ui/Input';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
@@ -58,6 +60,7 @@ export default function RestaurantOrdersPage() {
   const [busy, setBusy] = useState('');
   const [cancellingOrder, setCancellingOrder] = useState<RestaurantOrder | null>(null);
   const [cancelError, setCancelError] = useState('');
+  const [chatOrder, setChatOrder] = useState<{ id: string; code: string } | null>(null);
 
   // Tải danh sách đơn hàng
   const loadOrders = useCallback(async (isMounted: () => boolean = () => true, showLoading = true) => {
@@ -310,6 +313,7 @@ export default function RestaurantOrdersPage() {
                 setCancelError('');
                 setCancellingOrder(order);
               }}
+              onOpenChat={() => setChatOrder({ id: order.id, code: order.orderNumber })}
             />
           ))}
         </div>
@@ -328,6 +332,16 @@ export default function RestaurantOrdersPage() {
           setCancelError('');
         }}
       />
+      {chatOrder && (
+        <OrderChatModal
+          isOpen
+          orderId={chatOrder.id}
+          orderCode={chatOrder.code}
+          senderContext="Restaurant"
+          initialChannel={ORDER_CHAT_CHANNEL.CUSTOMER_RESTAURANT}
+          onClose={() => setChatOrder(null)}
+        />
+      )}
     </RestaurantLayout>
   );
 }
@@ -366,6 +380,7 @@ function OrderCard({
   onReportOutOfStock,
   onRetryDispatch,
   onCancel,
+  onOpenChat,
 }: {
   order: RestaurantOrder;
   busy: boolean;
@@ -377,6 +392,7 @@ function OrderCard({
   onReportOutOfStock: (order: RestaurantOrder, removedProductIds: string[], note: string) => void;
   onRetryDispatch: (order: RestaurantOrder) => void;
   onCancel: () => void;
+  onOpenChat: () => void;
 }) {
   const [reportOpen, setReportOpen] = useState(false);
   const [removedProductIds, setRemovedProductIds] = useState<string[]>([]);
@@ -552,16 +568,37 @@ function OrderCard({
           )}
         </div>
 
-        {[1, 2, 3, 4].includes(order.status) && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={busy}
-            onClick={onCancel}
-            className="mt-3 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+            onClick={onOpenChat}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${
+              order.status === 2
+                ? 'bg-violet-600 text-white shadow-xs hover:bg-violet-700'
+                : order.status === 7 || order.status === 8
+                  ? 'border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  : 'border border-sky-200 bg-sky-50/70 text-sky-700 hover:bg-sky-100'
+            }`}
           >
-            Hủy đơn hàng
+            <MessageCircle size={14} />
+            {order.status === 2
+              ? 'Trao đổi hết món với khách'
+              : order.status === 7 || order.status === 8
+                ? 'Lịch sử chat'
+                : 'Nhắn khách'}
           </button>
-        )}
+
+          {[1, 2, 3, 4].includes(order.status) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onCancel}
+              className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+            >
+              Hủy đơn hàng
+            </button>
+          )}
+        </div>
 
         {order.status === 1 && (
           <div className="mt-4">

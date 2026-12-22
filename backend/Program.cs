@@ -148,6 +148,7 @@ builder.Services.AddScoped<IShipperRepository, ShipperRepository>();
 builder.Services.AddScoped<IShipperAssignmentStrategy, NearestShipperStrategy>();
 builder.Services.AddScoped<IOrderAutomationService, OrderAutomationService>();
 builder.Services.AddScoped<IOrderTrackingService, OrderTrackingService>();
+builder.Services.AddScoped<IOrderChatService, OrderChatService>();
 builder.Services.AddHostedService<OrderAutomationBackgroundService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IEmailService,EmailService>();

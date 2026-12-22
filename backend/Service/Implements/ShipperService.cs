@@ -22,6 +22,7 @@ namespace FoodDelivery.Service.Implements
         private readonly IRestaurantRepository _restaurantRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IOrderAutomationService? _orderAutomationService;
+        private readonly IOrderChatService? _orderChatService;
 
         public ShipperService(
             IShipperRepository shipperRepository,
@@ -32,7 +33,8 @@ namespace FoodDelivery.Service.Implements
             IWalletService walletService,
             IRestaurantRepository restaurantRepository,
             IUnitOfWork unitOfWork,
-            IOrderAutomationService? orderAutomationService = null)
+            IOrderAutomationService? orderAutomationService = null,
+            IOrderChatService? orderChatService = null)
         {
             _shipperRepository = shipperRepository;
             _roleRepository = roleRepository;
@@ -43,6 +45,7 @@ namespace FoodDelivery.Service.Implements
             _restaurantRepository = restaurantRepository;
             _unitOfWork = unitOfWork;
             _orderAutomationService = orderAutomationService;
+            _orderChatService = orderChatService;
         }
 
         private async Task CreateRequiredNotificationAsync(Guid userId, NotificationRequest request)
@@ -355,7 +358,7 @@ namespace FoodDelivery.Service.Implements
                     Title = "Đơn hàng đang được giao",
                     Message = $"Shipper đã lấy đơn #{orderDetail.Order.OrderCode} và đang trên đường giao đến bạn.",
                     Type = (int)NotificationType.DELIVERY,
-                    Link = "/account"
+                    Link = "/account?tab=orders"
                 });
             }
             return Result.Success();
@@ -498,7 +501,7 @@ namespace FoodDelivery.Service.Implements
                     Title = "Shipper đã nhận đơn",
                     Message = $"Đơn #{orderDetail.Order.OrderCode} đã có shipper nhận giao.",
                     Type = (int)NotificationType.DELIVERY,
-                    Link = "/account"
+                    Link = "/account?tab=orders"
                 });
                 await NotifyRestaurantUsersAsync(orderDetail.Order.RestaurantId, new NotificationRequest
                 {
@@ -510,6 +513,9 @@ namespace FoodDelivery.Service.Implements
             }
 
             await transaction.CommitAsync();
+
+            if (_orderChatService is not null)
+                await _orderChatService.NotifyOrderStateChangedAsync(orderId, orderDetail.Status);
 
             return Result.Success();
         }
@@ -578,6 +584,9 @@ namespace FoodDelivery.Service.Implements
             }
 
             await transaction.CommitAsync();
+
+            if (_orderChatService is not null)
+                await _orderChatService.NotifyOrderStateChangedAsync(orderId, orderDetail.Status);
 
             if (_orderAutomationService is not null)
             {
@@ -679,8 +688,10 @@ namespace FoodDelivery.Service.Implements
                     Title = "Đơn hàng đã được giao",
                     Message = $"Đơn hàng #{orderDetail.Order.OrderCode} của bạn đã được giao thành công!",
                     Type = (int)NotificationType.DELIVERY,
-                    Link = "/account"
+                    Link = "/account?tab=orders"
                 });
+                if (_orderChatService is not null)
+                    await _orderChatService.NotifyOrderStateChangedAsync(orderId, OrderStatus.Completed);
             }
             return saved;
         }
@@ -743,7 +754,7 @@ namespace FoodDelivery.Service.Implements
                         ? $"Đơn #{orderDetail.Order.OrderCode} chưa giao được. Tiền đã được hoàn vào ví. Lý do: {reason}"
                         : $"Đơn #{orderDetail.Order.OrderCode} chưa giao được. Lý do: {reason}",
                     Type = (int)NotificationType.DELIVERY,
-                    Link = "/account"
+                    Link = "/account?tab=orders"
                 });
                 var admins = await _userRepository.GetUsersByRoleAsync("admin");
                 foreach (var admin in admins)
@@ -764,6 +775,8 @@ namespace FoodDelivery.Service.Implements
                     Type = (int)NotificationType.DELIVERY,
                     Link = "/restaurant/orders"
                 });
+                if (_orderChatService is not null)
+                    await _orderChatService.NotifyOrderStateChangedAsync(orderId, OrderStatus.Cancelled);
             }
             return saved;
         }

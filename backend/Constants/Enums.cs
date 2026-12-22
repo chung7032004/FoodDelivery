@@ -79,3 +79,9 @@ public enum VoucherUsageStatus
     Applied = 0,
     Released = 1
 }
+
+public enum OrderChatChannel
+{
+    CustomerRestaurant = 1,
+    CustomerShipper = 2
+}

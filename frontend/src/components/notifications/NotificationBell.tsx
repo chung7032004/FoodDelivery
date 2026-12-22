@@ -5,6 +5,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import {
+  requestOpenOrderChat,
+  resolveNotificationNavigation,
+} from '@/services/chat.service';
+import {
   notificationQueryKey,
   notificationService,
   type NotificationItem,
@@ -85,7 +89,9 @@ export function NotificationBell({ appearance = 'dark' }: { appearance?: 'dark' 
   const openNotification = (notification: NotificationItem) => {
     if (!notification.isRead) markReadMutation.mutate(notification.id);
     setOpen(false);
-    if (notification.link) navigate(notification.link);
+    const target = resolveNotificationNavigation(notification);
+    if (target.path) navigate(target.path);
+    if (target.chat) requestOpenOrderChat(target.chat);
   };
 
   const unreadCount = summary?.unreadCount ?? 0;

@@ -38,6 +38,7 @@ public class FoodContext : DbContext
     public DbSet<Voucher> Vouchers { get; set; }
     public DbSet<VoucherUsage> VoucherUsages { get; set; }
     public DbSet<OrderDispatchRejection> OrderDispatchRejections { get; set; }
+    public DbSet<OrderChatMessage> OrderChatMessages { get; set; }
     public override async Task<int> SaveChangesAsync(
         CancellationToken cancellationToken = default)
     {
@@ -420,6 +421,23 @@ public class FoodContext : DbContext
                 .WithMany()
                 .HasForeignKey(r => r.ShipperId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<OrderChatMessage>(entity =>
+        {
+            entity.HasIndex(m => new { m.OrderId, m.Channel, m.SentAt });
+            entity.Property(m => m.Channel).HasConversion<int>();
+            entity.Property(m => m.SenderRole).HasConversion<int>();
+            entity.Property(m => m.SenderDisplayName).HasMaxLength(150).IsRequired();
+            entity.Property(m => m.Content).HasMaxLength(1000).IsRequired();
+            entity.HasOne(m => m.Order)
+                .WithMany(o => o.ChatMessages)
+                .HasForeignKey(m => m.OrderId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(m => m.SenderUser)
+                .WithMany()
+                .HasForeignKey(m => m.SenderUserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
         
         modelBuilder.Entity<RolePermission>()

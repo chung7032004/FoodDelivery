@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
-import { Bike, Clock3, MapPin, Phone, Radio, RefreshCw, Store, X } from 'lucide-react';
+import { Bike, Clock3, MapPin, MessageCircle, Phone, Radio, RefreshCw, Store, X } from 'lucide-react';
 import {
   CircleMarker,
   MapContainer,
@@ -10,12 +10,14 @@ import {
   useMap,
 } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
+import { OrderChatModal } from '@/components/modals/OrderChatModal';
 import { tokenStore } from '@/services/api';
 import {
   trackingService,
   type OrderLiveLocationEvent,
   type OrderTrackingSnapshot,
 } from '@/services/tracking.service';
+import { ORDER_CHAT_CHANNEL } from '@/types';
 
 interface OrderLiveTrackingModalProps {
   isOpen: boolean;
@@ -84,6 +86,7 @@ export function OrderLiveTrackingModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [liveConnected, setLiveConnected] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(false);
 
   const loadSnapshot = useCallback(async () => {
     setLoading(true);
@@ -374,15 +377,25 @@ export function OrderLiveTrackingModal({
                       </p>
                     </div>
                   </div>
-                  {snapshot.shipperPhone && (
-                    <a
-                      href={`tel:${snapshot.shipperPhone}`}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsChatOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-bold text-emerald-700 shadow-xs transition hover:bg-emerald-50"
                     >
-                      <Phone size={14} />
-                      Gọi tài xế
-                    </a>
-                  )}
+                      <MessageCircle size={14} />
+                      Nhắn tài xế
+                    </button>
+                    {snapshot.shipperPhone && (
+                      <a
+                        href={`tel:${snapshot.shipperPhone}`}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                      >
+                        <Phone size={14} />
+                        Gọi tài xế
+                      </a>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -412,6 +425,15 @@ export function OrderLiveTrackingModal({
           ) : null}
         </div>
       </section>
+      <OrderChatModal
+        isOpen={isChatOpen}
+        orderId={orderId}
+        orderCode={orderCode}
+        senderContext="Customer"
+        initialChannel={ORDER_CHAT_CHANNEL.CUSTOMER_SHIPPER}
+        allowChannelSwitch
+        onClose={() => setIsChatOpen(false)}
+      />
     </div>
   );
 }

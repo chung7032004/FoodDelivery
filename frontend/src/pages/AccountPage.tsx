@@ -39,10 +39,16 @@ const TABS: { key: Tab; label: string; icon: typeof UserIcon }[] = [
 
 export function AccountPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
   const [activeTab, setActiveTab] = useState<Tab>(() => {
-    const requestedTab = searchParams.get('tab');
     return TABS.some((tab) => tab.key === requestedTab) ? requestedTab as Tab : 'profile';
   });
+
+  useEffect(() => {
+    if (requestedTab && TABS.some((tab) => tab.key === requestedTab)) {
+      setActiveTab(requestedTab as Tab);
+    }
+  }, [requestedTab]);
   const { user: authUser, logout } = useAuth();
   const [user, setUser] = useState<AccountResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
