@@ -31,6 +31,14 @@ public class PasswordResetOtpRepository :IPasswordResetOtpRepository
     }
     public async Task<PasswordResetOtp?> GetByEmailAsync(string email)
     {
-        return await _context.PasswordResetOtp.Include(pr=>pr.User).FirstOrDefaultAsync(pr=>pr.Email == email);
+        if (string.IsNullOrWhiteSpace(email))
+            return null;
+
+        var normalizedEmail = email.Trim().ToLowerInvariant();
+        return await _context.PasswordResetOtp
+            .Include(pr => pr.User)
+            .Where(pr => pr.Email.ToLower() == normalizedEmail)
+            .OrderByDescending(pr => pr.CreatedAt)
+            .FirstOrDefaultAsync();
     }
 } 

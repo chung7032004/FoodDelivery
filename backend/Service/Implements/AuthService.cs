@@ -263,79 +263,130 @@ namespace FoodDelivery.Service.Implementations
         }
         public async Task<Result> SendOtpAsync (SendOtpRequest request)
         {
+            var normalizedEmail = request.Email?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(normalizedEmail))
+            {
+                return HttpErrors.BadRequest("EMAIL_INVALID", "Vui lòng nhập địa chỉ email hợp lệ.");
+            }
+
             try
             {
-                var user = await _userRepository.GetByEmailAsync(request.Email);
-                if(user == null)
+                var user = await _userRepository.GetByEmailAsync(normalizedEmail);
+                if (user == null)
                 {
-                    return HttpErrors.BadRequest("EMAIL_INVALID","Không tồn tại tài khoảng.");
+                    return HttpErrors.BadRequest("EMAIL_INVALID", "Không tồn tại tài khoản với email này.");
                 }
-                var oldOpts = await _passwordResetOtpRepository.GetAllByUserId(user.Id);
-                await _passwordResetOtpRepository.DeleteRangeAsync(oldOpts);
-                var otp = new Random().Next(100000,999999).ToString();
-                var hmac = new HMACSHA512();
+
+                var now = DateTime.UtcNow;
+                var oldOtps = await _passwordResetOtpRepository.GetAllByUserId(user.Id);
+                var latestOtp = oldOtps.OrderByDescending(o => o.CreatedAt).FirstOrDefault();
+                if (latestOtp != null)
+                {
+                    var elapsed = now - latestOtp.CreatedAt;
+                    if (elapsed < TimeSpan.FromSeconds(60))
+                    {
+                        var waitSeconds = Math.Max(1, (int)Math.Ceiling(60 - elapsed.TotalSeconds));
+                        return HttpErrors.BadRequest(
+                            "OTP_COOLDOWN",
+                            $"Vui lòng đợi {waitSeconds} giây trước khi gửi lại mã OTP.");
+                    }
+                }
+
+                await _passwordResetOtpRepository.DeleteRangeAsync(oldOtps);
+
+                var otp = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+                using var hmac = new HMACSHA512();
                 var otpHash = hmac.ComputeHash(Encoding.UTF8.GetBytes(otp));
-                var reset = new PasswordResetOtp{
+                var reset = new PasswordResetOtp
+                {
                     UserId = user.Id,
                     Email = user.Email,
                     OtpHash = otpHash,
                     OtpSalt = hmac.Key,
-                    ExpiresAt = DateTime.UtcNow.AddMinutes(10),
+                    ExpiresAt = now.AddMinutes(10),
+                    CreatedAt = now,
                     RetryCount = 0
                 };
                 await _passwordResetOtpRepository.AddAsync(reset);
                 await _unitOfWork.SaveChangesAsync();
-                try{
-                    await _emailService.SendOtpEmailAsync(request.Email,otp);
-                }
-                catch(Exception ex)
+
+                try
                 {
-                    _logger.LogError(ex, "Lỗi gửi email OTP cho {Email}", request.Email);
-                    return HttpErrors.ServiceUnavailable("EMAIL_SERVICE_ERROR", "Không thể gửi email lúc này. Vui lòng thử lại sau.");
+                    await _emailService.SendOtpEmailAsync(user.Email, otp);
                 }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Lỗi gửi email OTP cho {Email}", user.Email);
+                    try
+                    {
+                        await _passwordResetOtpRepository.DeleteAsync(reset);
+                        await _unitOfWork.SaveChangesAsync();
+                    }
+                    catch (Exception cleanupEx)
+                    {
+                        _logger.LogWarning(cleanupEx, "Không thể dọn OTP sau khi gửi email thất bại cho {Email}", user.Email);
+                    }
+                    return HttpErrors.ServiceUnavailable(
+                        "EMAIL_SERVICE_ERROR",
+                        "Không thể gửi email lúc này. Vui lòng thử lại sau.");
+                }
+
                 return Result.Success();
             }
             catch (DbUpdateException ex)
             {
-                _logger.LogError(ex, "Lỗi Database khi lưu OTP cho {Email}", request.Email);
+                _logger.LogError(ex, "Lỗi Database khi lưu OTP cho {Email}", normalizedEmail);
                 return Result.Failure("DATABASE_ERROR", "Lỗi hệ thống khi xử lý yêu cầu.");
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Lỗi không xác định trong SendOtpAsync cho {Email}", request.Email);
+                _logger.LogError(ex, "Lỗi không xác định trong SendOtpAsync cho {Email}", normalizedEmail);
                 return Result.Failure("SERVER_ERROR", "Đã xảy ra lỗi ngoài ý muốn.");
             }
         }
         public async Task<Result> ResetPasswordAsync(string email, string otp, string newPassword)
         {
-            try{
-                var record = await _passwordResetOtpRepository.GetByEmailAsync(email);
-                if(record == null)
+            var cleanEmail = email?.Trim() ?? string.Empty;
+            var cleanOtp = otp?.Trim() ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(cleanEmail))
+                return HttpErrors.BadRequest("EMAIL_INVALID", "Vui lòng nhập email hợp lệ.");
+
+            if (string.IsNullOrWhiteSpace(cleanOtp))
+                return HttpErrors.BadRequest("OTP_INVALID", "Vui lòng nhập mã OTP.");
+
+            if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 6)
+                return HttpErrors.BadRequest("PASSWORD_INVALID", "Mật khẩu mới phải có ít nhất 6 ký tự.");
+
+            try
+            {
+                var record = await _passwordResetOtpRepository.GetByEmailAsync(cleanEmail);
+                if (record == null)
                 {
-                    return HttpErrors.BadRequest("OTP_INVALID","Yêu cầu khôi phục không tồn tại");
+                    return HttpErrors.BadRequest("OTP_INVALID", "Yêu cầu khôi phục không tồn tại.");
                 }
                 if (record.RetryCount >= 5)
                 {
-                    //Nếu sai quá nhiều, xóa luôn OTP để bắt người dùng tạo yêu cầu mới
+                    // Nếu sai quá nhiều, xóa luôn OTP để bắt người dùng tạo yêu cầu mới
                     await _passwordResetOtpRepository.DeleteAsync(record);
                     await _unitOfWork.SaveChangesAsync();
                     return HttpErrors.BadRequest("OTP_LOCKED", "Bạn đã nhập sai quá nhiều lần. Vui lòng yêu cầu mã mới.");
                 }
-                if(record.ExpiresAt  < DateTime.UtcNow)
+                if (record.ExpiresAt < DateTime.UtcNow)
                 {
                     return HttpErrors.BadRequest("OTP_EXPIRED", "Mã OTP đã hết hạn.");
                 }
-                if(!VerifyPasswordHash(otp, record.OtpHash, record.OtpSalt))
+                if (!VerifyPasswordHash(cleanOtp, record.OtpHash, record.OtpSalt))
                 {
                     record.RetryCount++;
                     await _unitOfWork.SaveChangesAsync();
-                    return HttpErrors.BadRequest("OTP_INVALID","OTP không đúng.");
+                    return HttpErrors.BadRequest("OTP_INVALID", "Mã OTP không đúng.");
                 }
-                var hmac = new HMACSHA512();
+                using var hmac = new HMACSHA512();
                 await _refreshTokenRepository.RevokeAllAsync(record.UserId);
                 var newPasswordSalt = hmac.Key;
                 var newPasswordHash = hmac.ComputeHash(Encoding.UTF8.GetBytes(newPassword));
-                await _userRepository.ChangePasswordAsync(record.UserId,newPasswordHash,newPasswordSalt);
+                await _userRepository.ChangePasswordAsync(record.UserId, newPasswordHash, newPasswordSalt);
                 await _passwordResetOtpRepository.DeleteAsync(record);
                 await _unitOfWork.SaveChangesAsync();
                 return Result.Success();
@@ -345,9 +396,9 @@ namespace FoodDelivery.Service.Implementations
                 _logger.LogError(ex, "Lỗi Database khi cập nhật mật khẩu");
                 return Result.Failure("DATABASE_ERROR", "Lỗi hệ thống khi xử lý yêu cầu.");
             }
-            catch(Exception ex)
+            catch (Exception ex)
             {
-                _logger.LogError(ex, "Lỗi không xác định {ex}",ex);
+                _logger.LogError(ex, "Lỗi không xác định {ex}", ex);
                 return Result.Failure("SERVER_ERROR", "Đã xảy ra lỗi ngoài ý muốn.");
             }
         }
