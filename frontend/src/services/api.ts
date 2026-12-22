@@ -1,8 +1,12 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 
+const API_BASE_URL = (import.meta.env.VITE_API_URL || "/api").trim().replace(/\/+$/, "");
+const parsedTimeout = Number(import.meta.env.VITE_API_TIMEOUT_MS);
+const API_TIMEOUT_MS = Number.isFinite(parsedTimeout) && parsedTimeout >= 5000 ? parsedTimeout : 60000;
+
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || "/api",
-  timeout: 10000,
+  baseURL: API_BASE_URL,
+  timeout: API_TIMEOUT_MS,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -151,8 +155,8 @@ api.interceptors.response.use(
       try {
         const newToken = await new Promise<string>((resolve, reject) => {
           subscribeTokenRefresh(resolve);
-          // Timeout để tránh treo
-          setTimeout(() => reject(new Error('Refresh timeout')), 10000);
+          // Timeout để tránh treo (đủ dài cho Render Free cold start)
+          setTimeout(() => reject(new Error('Refresh timeout')), API_TIMEOUT_MS);
         });
         originalRequest.headers.Authorization = `Bearer ${newToken}`;
         return api(originalRequest);
@@ -165,9 +169,9 @@ api.interceptors.response.use(
 
     try {
       const { data } = await axios.post<{ accessToken: string }>(
-        `${import.meta.env.VITE_API_URL}/auth/refresh`,
+        `${API_BASE_URL}/auth/refresh`,
         {},
-        { withCredentials: true }
+        { withCredentials: true, timeout: API_TIMEOUT_MS }
       );
       
       tokenStore.set(data.accessToken);
@@ -192,9 +196,9 @@ export async function bootstrapSession(): Promise<boolean> {
   bootstrapPromise = (async () => {
     try {
       const { data } = await axios.post<{ accessToken: string }>(
-        `${import.meta.env.VITE_API_URL}/auth/refresh`,
+        `${API_BASE_URL}/auth/refresh`,
         {},
-        { withCredentials: true }
+        { withCredentials: true, timeout: API_TIMEOUT_MS }
       );
       tokenStore.set(data.accessToken);
       return true;

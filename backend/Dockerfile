@@ -14,9 +14,10 @@ RUN dotnet publish "FoodDelivery.csproj" -c Release -o /app/publish /p:UseAppHos
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
 WORKDIR /app
 COPY --from=build /app/publish .
+RUN mkdir -p /app/wwwroot/uploads
 
-# Render sẽ tự cấp cổng PORT ngầm, thiết lập để ASP.NET lắng nghe cổng này
-ENV ASPNETCORE_URLS=http://+:8080
+# Lắng nghe cổng PORT do Render (hoặc cloud host) cấp, mặc định 8080
+ENV PORT=8080
 EXPOSE 8080
 
-ENTRYPOINT ["dotnet", "FoodDelivery.dll"]   
+ENTRYPOINT ["sh", "-c", "ASPNETCORE_URLS=http://+:${PORT:-8080} exec dotnet FoodDelivery.dll"]

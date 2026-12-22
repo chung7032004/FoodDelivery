@@ -26,24 +26,26 @@ public class AuthController : ControllerBase
         return result.ToActionResult();
     }
 
+    private static CookieOptions BuildRefreshTokenCookieOptions(DateTime? expires = null) => new()
+    {
+        HttpOnly = true,
+        Secure = true, // để false khi test http local nếu cần, nhớ bật lại khi deploy
+        // SameSite = SameSiteMode.Strict,
+        SameSite = SameSiteMode.None, // để None khi FE và BE khác domain, nhớ bật lại Strict khi cùng domain
+        Expires = expires,
+        Path = "/api/auth"
+    };
+
     private void SetRefreshTokenCookie(string token)
     {
-        Response.Cookies.Append(RefreshTokenCookieName, token, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = true, // để false khi test http local nếu cần, nhớ bật lại khi deploy
-            // SameSite = SameSiteMode.Strict,
-            SameSite = SameSiteMode.None, // để None khi FE và BE khác domain, nhớ bật lại Strict khi cùng domain
-            Expires = DateTime.UtcNow.AddDays(7),
-            Path = "/api/auth"
-        });
+        Response.Cookies.Append(
+            RefreshTokenCookieName,
+            token,
+            BuildRefreshTokenCookieOptions(DateTime.UtcNow.AddDays(7)));
     }
     private void DeleteRefreshToken()
     {
-        Response.Cookies.Delete(RefreshTokenCookieName, new CookieOptions
-        {
-            Path = "/api/auth"
-        });
+        Response.Cookies.Delete(RefreshTokenCookieName, BuildRefreshTokenCookieOptions());
     }
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
