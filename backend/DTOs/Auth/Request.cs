@@ -32,11 +32,20 @@ public class ChangePasswordRequest
 }
 public class SendOtpRequest
 {
-    public string Email { get; set; } =  string.Empty;
+    [Required(ErrorMessage = "Email là bắt buộc")]
+    [EmailAddress(ErrorMessage = "Email không hợp lệ")]
+    public string Email { get; set; } = string.Empty;
 }
 public class ResetPasswordRequest
 {
-    public string Email { get; set; } =  string.Empty;
-    public string Otp { get; set; } =  string.Empty;
-    public string NewPassword { get; set; } =  string.Empty;
+    [Required(ErrorMessage = "Email là bắt buộc")]
+    [EmailAddress(ErrorMessage = "Email không hợp lệ")]
+    public string Email { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "Mã OTP là bắt buộc")]
+    public string Otp { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "Mật khẩu mới là bắt buộc")]
+    [MinLength(6, ErrorMessage = "Mật khẩu mới phải có ít nhất 6 ký tự")]
+    public string NewPassword { get; set; } = string.Empty;
 }

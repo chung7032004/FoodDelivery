@@ -1,145 +1,142 @@
-# 🍔 FoodDelivery Platform
+# 🍔 EatRush — FoodDelivery Platform
 
-Hệ thống đặt & giao đồ ăn trực tuyến đa người dùng (**Full-stack Food Ordering & Delivery System**), được xây dựng với kiến trúc **Clean / Layered Architecture** trên nền tảng **ASP.NET Core 8 Web API**, cơ sở dữ liệu **PostgreSQL**, và giao diện người dùng **React 18 + TypeScript + Vite + Tailwind CSS**.
+Hệ thống đặt & giao đồ ăn trực tuyến đa vai trò (**Full-stack Food Ordering & Delivery Platform**), xây dựng theo kiến trúc **Layered / Clean Architecture** trên nền tảng **ASP.NET Core 8 Web API**, **PostgreSQL (EF Core 8)**, **SignalR Realtime** và **React 18 + TypeScript + Vite + Tailwind CSS**.
 
-Hệ thống hỗ trợ toàn diện 4 nhóm tác nhân: **Khách hàng (Customer)**, **Chủ nhà hàng & Nhân viên (Restaurant Owner & Staff)**, **Tài xế (Shipper)** và **Quản trị viên (Admin)** với cơ chế điều phối thời gian thực qua **SignalR**.
+Hệ thống vận hành khép kín cho 4 nhóm tác nhân: **Khách hàng (Customer)**, **Chủ nhà hàng & Nhân viên (Restaurant Owner / Staff)**, **Tài xế (Shipper)** và **Quản trị viên (Admin)**.
 
 ---
 
 ## 📑 Mục lục
-1. [Điểm nổi bật & Mẫu thiết kế (Design Patterns)](#-điểm-nổi-bật--mẫu-thiết-kế-design-patterns)
+1. [Điểm nổi bật về Kiến trúc & Design Patterns](#-điểm-nổi-bật-về-kiến-trúc--design-patterns)
 2. [Công nghệ sử dụng](#-công-nghệ-sử-dụng)
-3. [Các phân hệ nghiệp vụ chính](#-các-phân-hệ-nghiệp-vụ-chính)
-4. [Cấu trúc dự án](#-cấu-trúc-dự-án)
+3. [Các phân hệ nghiệp vụ](#-các-phân-hệ-nghiệp-vụ)
+4. [Cấu trúc thư mục](#-cấu-trúc-thư-mục)
 5. [Yêu cầu môi trường](#-yêu-cầu-môi-trường)
-6. [Hướng dẫn cài đặt & Khởi chạy](#-hướng-dẫn-cài-đặt--khởi-chạy)
-   - [1. Clone mã nguồn](#1-clone-mã-nguồn)
-   - [2. Cấu hình & Chạy Backend](#2-cấu-hình--chạy-backend)
-   - [3. Cấu hình & Chạy Frontend](#3-cấu-hình--chạy-frontend)
-7. [Tài khoản Quản trị viên khởi tạo](#-tài-khoản-quản-trị-viên-khởi-tạo-initial-admin)
-8. [Kiểm thử tự động (Unit Tests)](#-kiểm-thử-tự-động-unit-tests)
-9. [Tài liệu API & SignalR Hub](#-tài-liệu-api--signalr-hub)
+6. [Cài đặt & Chạy Local](#-cài-đặt--chạy-local)
+7. [Triển khai Production (Render + Vercel + Neon)](#-triển-khai-production-render--vercel--neon)
+8. [Kiểm thử tự động (59 Unit Tests)](#-kiểm-thử-tự-động-59-unit-tests)
+9. [API & SignalR Hub Reference](#-api--signalr-hub-reference)
 
 ---
 
-## 🧩 Điểm nổi bật & Mẫu thiết kế (Design Patterns)
+## 🧩 Điểm nổi bật về Kiến trúc & Design Patterns
 
-* **Finite State Machine (FSM) - Quản lý vòng đời đơn hàng (`OrderStateMachine.cs`)**:
-  Quản lý chuyển đổi trạng thái đơn hàng nghiêm ngặt qua bảng trạng thái tập trung (`Pending` ➔ `Confirmed` / `WaitingCustomerDecision` ➔ `Preparing` ➔ `ReadyForPickup` ➔ `Shipping` ➔ `Completed` / `Cancelled`). Kiểm tra quyền của từng tác nhân (`ActorRole`) trước khi thực hiện chuyển đổi.
-* **Xử lý Race Condition & Tranh chấp nhận đơn (Concurrency Control)**:
-  Sử dụng kỹ thuật **Atomic Conditional Update** (`ExecuteUpdateAsync` với điều kiện lọc tại database) kết hợp **PostgreSQL Transaction Advisory Lock** (`pg_advisory_xact_lock`) để đảm bảo:
-  - Khi nhiều shipper cùng bấm nhận 1 đơn, chỉ duy nhất 1 shipper nhận thành công.
-  - Một shipper không thể "ôm" cùng lúc nhiều đơn đang xử lý.
-  - Chặn triệt để lỗ hổng shipper tự nhận đơn do chính tài khoản của mình đặt.
-* **Template Method & Strategy Pattern - Tính phí ship thông minh (`ShippingFeeCalculatorTemplate.cs`)**:
-  Quy chuẩn hóa quy trình tính phí: *Lấy lộ trình ➔ Phí cơ bản ➔ Áp dụng phụ phí ➔ Làm tròn ➔ Giới hạn trần*. Triển khai đa dạng chiến lược giao hàng (`Standard` và `Express`).
-* **Pipeline / Decorator Pattern - Tính phụ phí động (`SurchargePipeline.cs`)**:
-  Tự động áp dụng phụ phí giờ cao điểm (`PeakHourSurcharge`), phụ phí ban đêm (`NightSurcharge`), hoặc miễn phí giao hàng (`FreeShipOverAmountSurcharge`).
-* **Proxy / Cache-Aside Pattern - Định tuyến lộ trình (`CachedRoutingService.cs`)**:
-  Tích hợp bản đồ OpenRouteService tính khoảng cách thực tế, dùng MemoryCache để cache tọa độ và tự động fallback bằng công thức Haversine ($\times 1.33$) khi API bản đồ gặp sự cố.
-* **Dynamic Permission-based & Role-based Access Control (RBAC)**:
-  Phân quyền động theo từng chức năng (`PermissionHandler`, `PermissionPolicyProvider`), hỗ trợ tạm khóa vai trò (`UserRoleRestriction`) và quy trình gửi khiếu nại mở lại vai trò (`RoleAppeals`).
-* **Realtime Event-Driven Communication**:
-  Đồng bộ thông báo tức thì đến người dùng và cập nhật trạng thái đơn hàng thời gian thực qua **SignalR** (`NotificationHub`).
+| Cơ chế / Pattern | Triển khai trong mã nguồn | Vai trò |
+|---|---|---|
+| **Finite State Machine (FSM)** | `OrderStateMachine.cs`, `OrderAction.cs`, `ActorRole.cs` | Kiểm soát chặt chẽ mọi chuyển đổi trạng thái đơn (`Pending` → `WaitingCustomerDecision` → `Confirmed` → `Preparing` → `ReadyForPickup` → `Shipping` → `Completed` / `Cancelled`) theo đúng vai trò thực hiện. |
+| **Concurrency & Race Condition Control** | `OrderDetail.RowVersion`, `Wallet.RowVersion`, `TryAssignAvailableOrderAsync` (`ExecuteUpdateAsync` + `pg_advisory_xact_lock`) | Đảm bảo chỉ 1 tài xế nhận được đơn khi nhiều tài xế bấm cùng lúc, mỗi tài xế chỉ xử lý 1 đơn hoạt động, chặn tự nhận đơn của chính mình và chống ghi đè số dư ví. |
+| **Strategy + Template Method** | `ShippingFeeCalculatorTemplate.cs`, `StandardShippingCalculator.cs`, `ExpressShippingCalculator.cs` | Chuẩn hóa tính phí ship (*lộ trình → phí nền → phụ phí → làm tròn → trần phí*) cho giao tiêu chuẩn và giao hỏa tốc. |
+| **Pipeline / Decorator** | `SurchargePipeline.cs` (`PeakHour`, `Night`, `FreeShipOverAmount`) | Tính phụ phí linh hoạt theo khung giờ cao điểm, ban đêm và ngưỡng miễn phí ship. |
+| **Strategy (Voucher & Payment & Dispatch)** | `VoucherDiscountResolver.cs`, `PaymentGatewayResolver.cs`, `NearestShipperStrategy.cs` | Tách biệt chiến lược giảm giá (`Percentage`, `FixedAmount`, `FreeShip`), cổng thanh toán (`Cash`, `VnPay`) và chọn tài xế gần quán nhất theo GPS. |
+| **Proxy / Cache-Aside** | `CachedRoutingService.cs`, `OpenRouteServiceRoutingService.cs` | Cache khoảng cách lộ trình trong `IMemoryCache` và tự fallback bằng công thức Haversine ($\times 1.33$) khi OpenRouteService gặp sự cố. |
+| **Dynamic RBAC & Permissions** | `PermissionHandler.cs`, `PermissionPolicyProvider.cs`, `UserRoleAccessService.cs` | Phân quyền chi tiết theo từng permission, hỗ trợ thu hồi quyền có lý do (`UserRoleRestriction`) và quy trình gửi/duyệt khiếu nại (`UserRoleAppeal`). |
+| **Background Worker & Realtime Hub** | `OrderAutomationBackgroundService.cs`, `NotificationHub.cs` | Tự động hủy đơn VNPay quá hạn, điều phối lời mời 30 giây cho shipper, phát GPS trực tiếp và phòng chat riêng theo từng đơn hàng. |
 
 ---
 
 ## 🛠 Công nghệ sử dụng
 
 ### Backend
-* **Nền tảng**: .NET 8 (ASP.NET Core Web API)
-* **ORM & Database**: Entity Framework Core 8, PostgreSQL (Npgsql)
-* **Xác thực & Bảo mật**: JWT Bearer Tokens, Refresh Token, BCrypt, OTP Email (MailKit/MimeKit)
-* **Real-time & Caching**: SignalR, MemoryCache
-* **Kiểm thử**: xUnit, Moq, Microsoft.Data.Sqlite In-Memory
-* **Tài liệu API**: Swagger / OpenAPI (Swashbuckle)
+- **Framework**: ASP.NET Core 8 Web API (`.NET 8.0`)
+- **Database & ORM**: PostgreSQL (`Npgsql.EntityFrameworkCore.PostgreSQL`), Entity Framework Core 8, Dapper
+- **Xác thực & Bảo mật**: JWT Bearer Access Token + HttpOnly Refresh Token Cookie (`SameSite=None; Secure`), mã hóa mật khẩu `HMACSHA512`, phân quyền động theo Permission
+- **Realtime**: ASP.NET Core SignalR (`NotificationHub`)
+- **Thanh toán & Tích hợp**: VNPay Sandbox, OpenRouteService (Routing API), Cloudinary (lưu ảnh đám mây), Google Apps Script HTTPS Relay / SMTP (gửi email OTP)
+- **Xuất báo cáo**: ClosedXML (Excel `.xlsx`), tự dựng PDF (`RestaurantAnalyticsPdfBuilder`)
+- **Tài liệu API**: Swagger / OpenAPI (`Swashbuckle.AspNetCore`)
+- **Kiểm thử**: xUnit, Moq, EF Core SQLite In-Memory
 
 ### Frontend
-* **Core**: React 18, TypeScript, Vite
-* **Routing & State**: React Router v6, TanStack Query (React Query v5)
-* **Styling & UI**: Tailwind CSS v4, Lucide React, Sonner (Toast Notifications)
-* **Bản đồ & Tọa độ**: Leaflet, React-Leaflet
-* **Giao tiếp API & Realtime**: Axios (với Interceptor tự động refresh token), `@microsoft/signalr`
+- **Core**: React 18, TypeScript, Vite 5
+- **Routing & Data Fetching**: React Router v6, TanStack Query v5 (`@tanstack/react-query`)
+- **UI & Styling**: Tailwind CSS v4, Lucide React, Sonner (Toast thông báo)
+- **Bản đồ**: Leaflet & React-Leaflet (OpenStreetMap)
+- **Giao tiếp**: Axios (interceptor tự động refresh token, cấu hình timeout cho cold start), `@microsoft/signalr`
 
 ---
 
-## 👥 Các phân hệ nghiệp vụ chính
+## 👥 Các phân hệ nghiệp vụ
 
 ### 1. Khách hàng (Customer)
-* Xem danh mục, tìm kiếm, lọc danh sách món ăn, xem trang nhà hàng.
-* Chọn địa chỉ nhận hàng trực quan bằng ghim tọa độ trên bản đồ tương tác Leaflet.
-* Xem chi tiết phí ship và khoảng cách thực tế từ quán đến nơi nhận trước khi đặt đơn.
-* Đặt hàng, hỗ trợ thanh toán: Tiền mặt (COD), Thẻ ngân hàng, Ví điện tử.
-* Theo dõi tiến độ giao hàng và xem lịch sử thời gian giao nhận chi tiết (`OrderDeliveryHistoryModal`).
-* Tiếp nhận đề xuất thay đổi món khi nhà hàng báo hết hàng (`OutOfStockProposalModal`).
-* Đổi mật khẩu, khôi phục mật khẩu qua mã OTP gửi về Email.
+- Duyệt danh mục, tìm kiếm/lọc món ăn, xem chi tiết món và trang công khai của từng nhà hàng.
+- Quản lý sổ địa chỉ kèm chọn vị trí trực quan trên bản đồ Leaflet.
+- Giỏ hàng, mua ngay (`Buy Now`), ước tính phí ship & khoảng cách thực tế, áp dụng mã giảm giá **Platform / Restaurant Voucher**.
+- Thanh toán **Tiền mặt (COD)** hoặc **VNPay**; tích hợp **Ví điện tử nội bộ (Wallet)** tự động hoàn tiền khi hủy đơn đã thanh toán hoặc giao thất bại.
+- **Theo dõi trực tiếp trên bản đồ (`OrderLiveTrackingModal`)**: cập nhật tọa độ GPS của tài xế theo thời gian thực qua SignalR.
+- **Xử lý hết món (`OutOfStockProposalModal`)**: xác nhận tiếp tục với các món còn lại hoặc hủy đơn khi nhà hàng báo hết món.
+- **In-Order Chat thời gian thực (`OrderChatModal`)**: trao đổi riêng với **Nhà hàng** (đặc biệt khi hết món) và **Tài xế** (hỏi đường, hẹn nhận hàng); tự động khóa chat (chỉ đọc lịch sử) khi đơn hoàn tất hoặc bị hủy.
+- Đánh giá từng món sau khi hoàn tất đơn, quản lý hồ sơ, đổi mật khẩu và khôi phục mật khẩu bằng **OTP 6 số qua Email**.
 
 ### 2. Nhà hàng (Restaurant Owner & Staff)
-* Quy trình nộp đơn đăng ký mở quán ăn, chờ Admin xét duyệt hồ sơ.
-* Quản lý thực đơn: Thêm, sửa, xóa món ăn, tải ảnh món ăn, cài đặt giá bán và giá vốn.
-* Tiếp nhận đơn hàng, ước tính thời gian nấu (`prepMinutes`).
-* Chức năng báo hết món (`ReportOutOfStock`) cho khách hàng.
-* Chuyển trạng thái chế biến (`StartPreparing`) và đánh dấu món đã nấu xong (`MarkReady` / `ReadyForPickup`).
-* Phân quyền và quản lý nhân viên quán (`Staff`).
+- Đăng ký mở quán (chờ Admin xét duyệt), quản lý thông tin quán, giờ mở/đóng cửa và tọa độ.
+- Quản lý thực đơn: CRUD món ăn/danh mục, tải nhiều ảnh, quản lý giá vốn (`CostPrice`), bật/tắt trạng thái còn món, sắp xếp thứ tự và **nhập món hàng loạt (Bulk Import)**.
+- Quản lý mã giảm giá riêng của nhà hàng (`Restaurant Voucher`).
+- Vận hành đơn hàng theo thời gian thực: xác nhận đơn kèm thời gian dự kiến nấu (`prepMinutes`), báo hết món (`WaitingCustomerDecision`), chuyển trạng thái chế biến (`Preparing` → `ReadyForPickup`), kích hoạt **Tìm lại tài xế** khi `NoDriverFound`, hủy đơn.
+- **Chat trực tiếp với khách hàng** ngay trên thẻ đơn (nổi bật ở trạng thái hết món).
+- **Dashboard phân tích doanh thu & lợi nhuận**: biểu đồ doanh thu/lợi nhuận, khung giờ cao điểm và **xuất báo cáo Excel (`.xlsx`) / PDF**.
+- Quản lý nhân viên quán (`Staff`).
 
 ### 3. Tài xế (Shipper)
-* Đăng ký hồ sơ tài xế (CCCD, loại xe, biển số), chờ Admin xét duyệt.
-* Bật/Tắt trạng thái sẵn sàng làm việc (Online / Offline).
-* Xem danh sách các đơn hàng đang tìm tài xế trong khu vực.
-* Nhận đơn vận chuyển (hệ thống tự động khóa không cho nhận thêm đơn khác khi đang có đơn hoạt động).
-* Đến quán nhận món (`Pickup` ➔ `Shipping`).
-* Xác nhận giao hàng thành công (`Deliver` ➔ `Completed`) hoặc báo giao hàng thất bại (`DeliveryFailed`).
-* Thống kê cuốc xe và thu nhập theo ngày/tổng thu nhập.
+- Nộp hồ sơ đăng ký tài xế (CCCD, loại xe, biển số), chờ Admin phê duyệt.
+- Bật/tắt trạng thái sẵn sàng nhận đơn (Online/Offline) và phát tọa độ **GPS trực tiếp** về hệ thống.
+- **Điều phối mời đơn 30 giây (`ShipperOfferModal`)**: nhận lời mời realtime cho đơn gần nhất với đồng hồ đếm ngược 30 giây, chấp nhận hoặc từ chối kèm lý do để hệ thống lập tức chuyển sang tài xế tiếp theo.
+- Quy trình giao hàng: nhận đơn → lấy món tại quán (`Shipping`) → giao thành công (`Completed`) hoặc báo giao thất bại (`Cancelled` + hoàn tiền ví cho khách); hỗ trợ trả đơn trước khi lấy hàng (`Release`).
+- **Chat trực tiếp với khách hàng** trên đơn đang nhận và xem lại lịch sử đơn hoàn tất/thu nhập.
 
 ### 4. Quản trị viên (Admin)
-* Bảng điều khiển (Dashboard) thống kê tổng quan hệ thống.
-* Xét duyệt hồ sơ mở quán ăn của các đối tác nhà hàng.
-* Xét duyệt hồ sơ đăng ký tài xế shipper.
-* Quản lý người dùng, phân quyền, khóa vai trò và duyệt khiếu nại mở lại vai trò (`RoleAppeals`).
-* Giám sát toàn bộ đơn hàng, danh mục hệ thống và đánh giá món ăn.
+- Dashboard tổng quan hệ thống.
+- Xét duyệt hồ sơ đăng ký nhà hàng và hồ sơ đăng ký tài xế.
+- Quản lý người dùng, phân quyền, thu hồi quyền (`UserRoleRestriction`) và xét duyệt khiếu nại khôi phục quyền (`RoleAppeals`).
+- Quản lý Voucher toàn sàn (`Platform Voucher`), danh mục, sản phẩm, đơn hàng, phân công tài xế thủ công và kiểm duyệt đánh giá.
 
 ---
 
-## 📁 Cấu trúc dự án
+## 📁 Cấu trúc thư mục
 
 ```text
 FoodDelivery/
-├── backend/                             # ASP.NET Core 8 Web API
-│   ├── Common/                          # Result pattern, Error codes, Options
-│   ├── Constants/                       # Permissions, Roles, Enums
-│   ├── Controller/                      # API Endpoints (Auth, Order, Shipper,...)
-│   ├── Data/                            # DbContext, Entity Configurations, Seeder
-│   ├── DTOs/                            # Data Transfer Objects
-│   ├── Entities/                        # Domain Models
-│   ├── Hubs/                            # SignalR NotificationHub
-│   ├── Middlewares/                     # Global Exception Handler, Permissions
-│   ├── Migrations/                      # EF Core Migrations
-│   ├── Repositories/                    # Repositories (Interface & Implementation)
-│   ├── Service/                         # Business Services & State Machine
-│   │   ├── Implements/Shipping/         # Strategy & Template Method cho phí ship
-│   │   └── Implements/StateMachine/     # State Pattern cho vòng đời đơn hàng
-│   ├── appsettings.json                 # Cấu hình Database, JWT, SMTP, ORS
-│   └── Program.cs                       # Cấu hình DI & Pipeline
+├── backend/                                 # ASP.NET Core 8 Web API
+│   ├── BackgroundServices/                  # OrderAutomationBackgroundService
+│   ├── Common/                              # Result, HttpErrors, PagedResponse, Options, VnPayLibrary
+│   ├── Constants/                           # Enums, Permissions, RoleIds
+│   ├── Controller/                          # 16 API Controllers (Auth, Orders, OrderChat, Shipper, Staff, Wallet, Voucher...)
+│   ├── Data/                                # FoodContext, InitialAdminSeeder
+│   ├── DTOs/                                # Request / Response DTOs theo từng phân hệ
+│   ├── Entities/                            # Domain Entities (Order, OrderChatMessage, Wallet, Voucher, Shipper...)
+│   ├── Extensions/                          # ClaimsPrincipalExtensions, ResultExtensions
+│   ├── Hubs/                                # NotificationHub (user group, order tracking group, order chat groups)
+│   ├── Middlewares/                         # GlobalExceptionHandler, PermissionHandler/PolicyProvider
+│   ├── Migrations/                          # EF Core PostgreSQL Migrations
+│   ├── Repositories/                        # Repository Pattern & UnitOfWork
+│   ├── Service/
+│   │   ├── Interfaces/                      # Service contracts
+│   │   └── Implements/
+│   │       ├── Payment/                     # Cash & VNPay gateways
+│   │       ├── Shipping/                    # Fee calculators, Surcharge pipeline, Routing cache, NearestShipperStrategy
+│   │       ├── StateMachine/                # OrderStateMachine
+│   │       └── Voucher/                     # Discount strategies
+│   ├── appsettings.Example.json             # Mẫu cấu hình đầy đủ (không chứa secret thật)
+│   ├── Dockerfile & .dockerignore           # Multi-stage Docker build (hỗ trợ $PORT động của Render)
+│   └── Program.cs                           # DI, CORS, ForwardedHeaders, Auto-Migrate, SignalR
 │
-├── frontend/                            # React 18 + TypeScript + Vite
+├── frontend/                                # React 18 + TypeScript + Vite
 │   ├── src/
-│   │   ├── components/                  # UI Components, Layouts, Modals
-│   │   │   ├── account/                 # Tabs thông tin tài khoản, địa chỉ
-│   │   │   ├── modals/                  # Modal xem lịch sử giao, xử lý hết món
-│   │   │   └── notifications/           # Chuông thông báo Realtime SignalR
-│   │   ├── pages/
-│   │   │   ├── Admin/                   # Trang quản trị Admin
-│   │   │   ├── Auth/                    # Đăng nhập, đăng ký, OTP
-│   │   │   ├── Restaurant/              # Quản lý nhà hàng, menu, đơn quán
-│   │   │   └── Shipper/                 # Dashboard tài xế, nhận đơn, hồ sơ
-│   │   ├── routes/                      # AppRoutes, ProtectedRoute
-│   │   ├── services/                    # Axios API clients
-│   │   └── types/                       # TypeScript interfaces/types
-│   ├── package.json
+│   │   ├── components/
+│   │   │   ├── account/                     # Profile, Orders, Addresses, Reviews, Wallet, Security tabs
+│   │   │   ├── modals/                      # OrderChatModal, OrderLiveTrackingModal, ShipperOfferModal, OutOfStockProposalModal...
+│   │   │   ├── notifications/               # NotificationBell & NotificationRealtime (SignalR + global chat host)
+│   │   │   └── restaurant/                  # RevenueProfitChart, PeakHoursChart
+│   │   ├── contexts/                        # AuthContext
+│   │   ├── pages/                           # Public, Auth, Admin, Restaurant, Shipper pages
+│   │   ├── routes/                          # AppRoutes, ProtectedRoute, RestaurantApprovalRoute
+│   │   ├── services/                        # Axios clients (api, auth, order, chat, tracking, shipper, staff, wallet, voucher...)
+│   │   ├── types/                           # TypeScript definitions
+│   │   └── utils/                           # image, jwt, toast, mappers
+│   ├── .env.example & .env.production
+│   ├── vercel.json                          # SPA rewrite fallback cho Vercel
 │   └── vite.config.ts
 │
-├── FoodDelivery.Tests/                  # Unit Tests (xUnit, Moq, SQLite)
-│   └── OrderDispatchTests.cs            # Kiểm thử điều phối đơn & Race condition
+├── FoodDelivery.Tests/                      # 12 test suites (59 xUnit tests)
 └── README.md
 ```
 
@@ -147,150 +144,111 @@ FoodDelivery/
 
 ## 💻 Yêu cầu môi trường
 
-* **.NET SDK**: Phiên bản `8.0` trở lên ([Tải tại đây](https://dotnet.microsoft.com/download/dotnet/8.0))
-* **Node.js**: Phiên bản `18.x` hoặc `20.x` ([Tải tại đây](https://nodejs.org/))
-* **Cơ sở dữ liệu**: PostgreSQL `14+`
+- **.NET SDK**: `8.0` trở lên
+- **Node.js**: `18.x` hoặc `20.x`
+- **PostgreSQL**: `14+`
 
 ---
 
-## 🚀 Hướng dẫn cài đặt & Khởi chạy
+## 🚀 Cài đặt & Chạy Local
 
-### 1. Clone mã nguồn
+### 1. Clone dự án
 ```bash
-git clone https://github.com/your-username/FoodDelivery.git
+git clone https://github.com/chung7032004/FoodDelivery.git
 cd FoodDelivery
 ```
 
----
-
 ### 2. Cấu hình & Chạy Backend
-
-#### Bước 2.1: Cấu hình `appsettings.json`
-Mở file `backend/appsettings.json` và cập nhật thông tin chuỗi kết nối PostgreSQL và các dịch vụ liên quan:
-
-```json
-{
-  "ConnectionStrings": {
-    "Default": "Host=localhost;Port=5432;Database=FoodDeliveryDb;Username=postgres;Password=your_password"
-  },
-  "TokenSecretKey": "YOUR_STRONG_SECRET_KEY_AT_LEAST_32_CHARACTERS_LONG",
-  "Smtp": {
-    "Email": "your-email@gmail.com",
-    "Password": "your-app-password",
-    "Host": "smtp.gmail.com",
-    "Port": 587
-  },
-  "Ors": {
-    "ApiKey": "YOUR_OPENROUTESERVICE_API_KEY",
-    "BaseUrl": "https://api.heigit.org/v2/directions/driving-car"
-  },
-  "Shipping": {
-    "MaxDistanceKm": 40,
-    "MaxShippingFee": 150000,
-    "RoundUnit": 500,
-    "Standard": { "BaseFee": 10000, "PerKm": 4000 },
-    "Express":  { "BaseFee": 20000, "PerKm": 6000 }
-  }
-}
-```
-
-#### Bước 2.2: Chạy Database Migration
-Mở terminal tại thư mục gốc của dự án:
+1. Tạo `backend/appsettings.json` dựa trên mẫu [backend/appsettings.Example.json](backend/appsettings.Example.json) và điền chuỗi kết nối PostgreSQL, `TokenSecretKey` (≥ 32 ký tự), `Smtp` (cho local) hoặc `Email:AppsScriptUrl`, `Vnpay`, `Ors`.
+2. Khởi chạy backend (`Program.cs` tự động chạy `Database.MigrateAsync()` khi khởi động; hoặc chạy tay `dotnet ef database update`):
 ```bash
 cd backend
-dotnet ef database update
-```
-*(Nếu máy chưa cài `dotnet-ef`, cài đặt bằng lệnh: `dotnet tool install --global dotnet-ef`)*
-
-#### Bước 2.3: Chạy Backend API
-```bash
 dotnet run
 ```
-Backend sẽ khởi chạy tại:
-* HTTP: `http://localhost:5147`
-* HTTPS: `https://localhost:7147` (hoặc port được định nghĩa trong `launchSettings.json`)
-* Swagger UI: `https://localhost:7147/swagger`
+- API chạy tại: `https://localhost:7147` (HTTP: `http://localhost:5147`)
+- Swagger UI: `https://localhost:7147/swagger`
 
----
-
-### 3. Cấu hình & Chạy Frontend
-
-#### Bước 3.1: Tạo file cấu hình môi trường
-Mở thư mục `frontend`, tạo file `.env` (dựa trên mẫu `.env.example`):
-```env
-VITE_API_URL=https://localhost:7147/api
-VITE_APP_NAME=Food Delivery
+#### Khởi tạo tài khoản Admin lần đầu (tùy chọn)
+Đặt đủ 4 biến môi trường sau trước khi chạy `dotnet run` (nếu bỏ trống hoặc không cấu hình, hệ thống sẽ tự bỏ qua bước seed):
+```powershell
+$env:InitialAdmin__Email = "admin@fooddelivery.local"
+$env:InitialAdmin__Password = "AdminPassword@123"   # Tối thiểu 12 ký tự
+$env:InitialAdmin__FullName = "System Admin"
+$env:InitialAdmin__Phone = "0901234567"             # Đúng 10 số, bắt đầu bằng 0
+dotnet run
 ```
 
-#### Bước 3.2: Cài đặt thư viện & Chạy ứng dụng
+### 3. Cấu hình & Chạy Frontend
+1. Tạo `frontend/.env`:
+```env
+VITE_API_URL=https://localhost:7147/api
+```
+2. Cài đặt dependencies và khởi chạy:
 ```bash
-cd ../frontend
+cd frontend
 npm install
 npm run dev
 ```
-Ứng dụng Frontend sẽ khởi chạy tại: `http://localhost:5173`
+- Ứng dụng chạy tại: `http://localhost:5173`
 
 ---
 
-## 👑 Tài khoản Quản trị viên khởi tạo (Initial Admin)
+## ☁️ Triển khai Production (Render + Vercel + Neon)
 
-Hệ thống có sẵn cơ chế `InitialAdminSeeder` tự động kích hoạt tài khoản Admin đầu tiên khi database chưa có Admin. 
+Dự án đã được cấu hình sẵn cho mô hình **Backend Docker trên Render + PostgreSQL trên Neon + Frontend trên Vercel**:
 
-Để thiết lập thông tin Admin, đặt các biến môi trường trước khi khởi chạy Backend:
+### 1. Backend trên Render (Docker)
+- **Root Directory**: `backend` (sử dụng `backend/Dockerfile` & `backend/.dockerignore`, tự đọc cổng động `$PORT` của Render và tự chạy EF Core Migrations khi boot).
+- **Cấu hình bảo mật (khuyên dùng Secret File)**:
+  - Trong **Render → Environment → Secret Files**, thêm file `appsettings.Production.json` dựa trên [backend/appsettings.Example.json](backend/appsettings.Example.json) (hoặc khai báo bằng biến môi trường với dấu `__`, ví dụ `ConnectionStrings__Default`, `TokenSecretKey`).
+  - **Các cấu hình bắt buộc trên Production**:
+    - `ConnectionStrings:Default`: chuỗi kết nối Neon PostgreSQL (`SSL Mode=Require`).
+    - `TokenSecretKey`: chuỗi ngẫu nhiên ≥ 32 ký tự.
+    - `Vnpay:ReturnUrl`: đổi sang `https://<domain-vercel-cua-ban>/payment/callback`.
+    - `Cors:AllowedOrigins`: domain Vercel production (hệ thống tự hỗ trợ thêm preview URL `https://food-delivery-*.vercel.app`).
+    - **Lưu trữ ảnh bền vững (tránh mất ảnh khi Render restart)**: điền 3 khóa `Cloudinary:CloudName`, `Cloudinary:ApiKey`, `Cloudinary:ApiSecret` (hoặc `Storage:UploadsRootPath` nếu dùng Render Persistent Disk).
+    - **Gửi Email OTP trên Render Free (không bị chặn cổng SMTP 587/465)**: triển khai Google Apps Script Web App (`Execute as: Me`, `Who has access: Anyone`) rồi điền `Email:AppsScriptUrl` và `Email:AppsScriptSecret`.
 
-#### Trên Windows (PowerShell):
-```powershell
-$env:InitialAdmin__Email = "admin@fooddelivery.local"
-$env:InitialAdmin__Password = "AdminPassword@123456"
-$env:InitialAdmin__FullName = "System Administrator"
-$env:InitialAdmin__Phone = "0901234567"
-dotnet run
-```
+### 2. Frontend trên Vercel
+- **Root Directory**: `frontend`
+- **Build Command**: `npm run build` · **Output Directory**: `dist`
+- **SPA Routing**: đã cấu hình sẵn trong [frontend/vercel.json](frontend/vercel.json).
+- **Environment Variable**:
+  ```env
+  VITE_API_URL=https://<your-backend>.onrender.com/api
+  ```
+  *(Lưu ý không để khoảng trắng thừa ở cuối URL; Axios mặc định đặt timeout 60s để xử lý Render Free cold start).*
 
-#### Trên Linux / macOS (Bash):
+---
+
+## 🧪 Kiểm thử tự động (59 Unit Tests)
+
+Chạy toàn bộ bộ kiểm thử bằng lệnh:
 ```bash
-export InitialAdmin__Email="admin@fooddelivery.local"
-export InitialAdmin__Password="AdminPassword@123456"
-export InitialAdmin__FullName="System Administrator"
-export InitialAdmin__Phone="0901234567"
-dotnet run
+dotnet test FoodDelivery.Tests/FoodDelivery.Tests.csproj -c Release
 ```
 
-> **Lưu ý:** Nếu tài khoản với email trên chưa tồn tại, hệ thống sẽ tự động tạo mới với vai trò `Admin`. Nếu email đã tồn tại, hệ thống chỉ cấp thêm quyền `Admin` mà không thay đổi mật khẩu hiện tại.
+Bao gồm **12 bộ test (59 test cases)**:
+- `OrderChatServiceTests`: chat Khách↔Nhà hàng (`WaitingCustomerDecision`), Khách↔Shipper, cô lập quyền theo kênh, tự động khóa chat khi `Completed`/`Cancelled`, thông báo chat không spam trùng.
+- `EmailAndPasswordResetTests`: Google Apps Script HTTPS relay, chặn lỗi im lặng khi chưa cấu hình mail, chuẩn hóa email/OTP, cooldown 60 giây và dọn OTP khi gửi mail lỗi.
+- `OrderAutomationTests`: tự hủy đơn VNPay quá hạn & nhả voucher, chọn shipper gần nhất bằng GPS, lời mời 30s & chuyển tài xế kế tiếp.
+- `OrderDispatchTests`: chống race condition khi nhiều shipper cùng nhận đơn, kiểm soát chuyển trạng thái giao nhận.
+- `OrderCancellationTests` & `OrderPaymentTests`: hủy đơn, hoàn tiền VNPay vào ví và chống hoàn trùng.
+- `WalletServiceTests`, `VoucherServiceTests`, `ReviewServiceTests`, `RestaurantAnalyticsTests`, `RestaurantServiceTests`, `RestaurantRepositoryTests`.
 
 ---
 
-## 🧪 Kiểm thử tự động (Unit Tests)
+## 📖 API & SignalR Hub Reference
 
-Dự án có module kiểm thử độc lập `FoodDelivery.Tests` tập trung kiểm tra tính toàn vẹn của State Machine và cơ chế đồng thời khi điều phối tài xế:
-
-```bash
-dotnet test FoodDelivery.Tests/FoodDelivery.Tests.csproj
-```
-
-**Các kịch bản kiểm thử tiêu biểu:**
-* `PickupRequiresAnAssignedShipper`: Kiểm tra điều kiện shipper phải được gán đơn trước khi lấy hàng.
-* `ConcurrentAcceptsAssignOrderToOnlyOneShipper`: Giả lập 2 shipper cùng nhấn nhận 1 đơn cùng lúc, kiểm tra chỉ 1 shipper duy nhất nhận thành công (chống race condition).
-* `ShipperWithAnActiveDeliveryCannotAcceptAnotherOrder`: Đảm bảo tài xế đang bận không thể nhận thêm đơn mới.
-* `DeliveryFailedTransitionsShippingToCancelledForShipper`: Kiểm tra chuyển trạng thái hợp lệ khi shipper báo giao hàng thất bại.
-
----
-
-## 📖 Tài liệu API & SignalR Hub
-
-* **Swagger OpenAPI Documentation:**
-  Sau khi chạy backend, truy cập: `https://localhost:7147/swagger` để xem toàn bộ danh sách endpoint, request/response payload và test trực tiếp các API.
-* **SignalR Realtime Hub:**
-  - Endpoint: `/notificationHub`
-  - Kết nối yêu cầu gửi token qua query string: `/notificationHub?access_token={JWT_TOKEN}`
-  - Client lắng nghe sự kiện: `"ReceiveNotification"`
-
----
-
-## 🤝 Đóng góp & Phát triển (Contributing)
-
-1. Fork dự án
-2. Tạo nhánh tính năng mới (`git checkout -b feature/AmazingFeature`)
-3. Commit thay đổi (`git commit -m 'feat: Add some AmazingFeature'`)
-4. Push lên nhánh (`git push origin feature/AmazingFeature`)
-5. Mở một Pull Request trên GitHub
+- **Swagger UI**: `/swagger`
+- **SignalR Hub Endpoint**: `/notificationHub?access_token={JWT_TOKEN}`
+  - **Hub Methods**:
+    - `JoinOrderTracking(orderId)` / `LeaveOrderTracking(orderId)` — theo dõi GPS trực tiếp theo nhóm `order:{orderId}`
+    - `JoinOrderChat(orderId, channel)` / `LeaveOrderChat(orderId, channel)` — tham gia phòng chat riêng theo nhóm `order:{orderId}:chat:{channel}` (`1`: Khách↔Nhà hàng, `2`: Khách↔Shipper)
+  - **Server → Client Events**:
+    - `ReceiveNotification` — thông báo chung theo người dùng (`user:{userId}`)
+    - `OrderOfferReceived` / `OrderOfferExpired` — lời mời nhận đơn 30 giây cho shipper
+    - `ShipperLocationUpdated` — cập nhật tọa độ GPS tài xế realtime
+    - `ReceiveOrderChatMessage` — tin nhắn mới trong phòng chat đơn hàng
+    - `OrderChatStateChanged` — đồng bộ trạng thái khóa/mở phòng chat khi đơn hoàn tất, hủy hoặc thay đổi tài xế
+    - `OrderChatIncomingAlert` — cảnh báo realtime khi có tin nhắn mới ở phòng chat chưa mở

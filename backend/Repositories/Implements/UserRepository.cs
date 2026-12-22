@@ -14,10 +14,11 @@ namespace FoodDelivery.Repositories.Implementations
         }
         public async Task<User?> GetByEmailAsync(string email)
         {
-            if (string.IsNullOrEmpty(email))
+            if (string.IsNullOrWhiteSpace(email))
             {
-                throw new ArgumentNullException(nameof(email));
+                return null;
             }
+            var normalizedEmail = email.Trim().ToLowerInvariant();
             return await _context.Users 
                 .AsNoTracking()
                 .Include(u=>u.UserRoles)
@@ -25,7 +26,7 @@ namespace FoodDelivery.Repositories.Implementations
                 .ThenInclude(r => r.RolePermissions)
                 .ThenInclude(rp => rp.Permission)
                 .Include(u => u.Shipper)
-                .FirstOrDefaultAsync(u=>u.Email == email);
+                .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
         }
         public async Task<User?> GetByIdAsync(Guid id)
         {

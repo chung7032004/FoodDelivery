@@ -49,13 +49,16 @@ const REMEMBER_ME_KEY = 'rememberLoginFlag';
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const requestedPath = (location.state as { returnTo?: unknown } | null)?.returnTo;
+  const locationState = location.state as { returnTo?: unknown; email?: unknown } | null;
+  const requestedPath = locationState?.returnTo;
+  const prefilledEmail = typeof locationState?.email === 'string' ? locationState.email.trim() : '';
   const returnTo = typeof requestedPath === 'string'
     && requestedPath.startsWith('/')
     && !requestedPath.startsWith('//')
     ? requestedPath
     : '/';
   const [formData, setFormData] = useState<LoginFormData>(() => {
+    if (prefilledEmail) return { email: prefilledEmail, password: '' };
     if (typeof window === 'undefined') return { email: '', password: '' };
     return {
       email: localStorage.getItem(REMEMBER_EMAIL_KEY) ?? '',
