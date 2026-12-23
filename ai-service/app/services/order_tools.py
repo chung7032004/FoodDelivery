@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import math
 import re
@@ -339,12 +340,13 @@ class AiOrderToolsService:
                 elif norm_keyword in norm_rest:
                     text_score += 20.0
                 else:
-                    # Partial token matching focuses on product name/category/description
-                    # so drinks at a "Cơm Tấm" restaurant aren't falsely matched by "cơm sườn".
+                    # Partial + typo-tolerant token matching on product name/category/description
+                    # (e.g. "ca nup hap" matches "Ca Nuc Hap Da Nang") without false-matching drinks by restaurant name.
+                    product_tokens = (norm_name + " " + norm_cat + " " + norm_desc).split()
                     matched_tokens = sum(
                         1
                         for tok in keyword_tokens
-                        if tok in norm_name or tok in norm_cat or tok in norm_desc
+                        if _token_matches(tok, norm_name, norm_cat, norm_desc, product_tokens)
                     )
                     if matched_tokens > 0:
                         text_score += 30.0 * (matched_tokens / len(keyword_tokens))
@@ -781,6 +783,26 @@ class AiOrderToolsService:
 
 async def _empty_scores() -> dict[str, float]:
     return {}
+
+
+def _token_matches(
+    tok: str,
+    norm_name: str,
+    norm_cat: str,
+    norm_desc: str,
+    product_tokens: list[str],
+) -> bool:
+    if tok in norm_name or tok in norm_cat or tok in norm_desc:
+        return True
+    if len(tok) < 4:
+        return False
+    return any(
+        len(pt) >= 4
+        and abs(len(pt) - len(tok)) <= 1
+        and pt[0] == tok[0]
+        and difflib.SequenceMatcher(None, tok, pt).ratio() >= 0.75
+        for pt in product_tokens
+    )
 
 
 def _to_float(value: Any) -> float | None:

@@ -80,7 +80,7 @@ class AiOrderingAgentService:
         ]
         llm_messages.append(LlmMessage(role=LlmMessageRole.USER, content=clean_message))
 
-        system_prompt = self._build_system_prompt(user, session.current_draft)
+        system_prompt = self._build_system_prompt(user, session.current_draft, recent_messages)
         tools = self._order_tools.get_tool_definitions()
 
         latest_suggested_products: list[SuggestedProduct] = []
@@ -196,10 +196,42 @@ class AiOrderingAgentService:
         )
 
     @staticmethod
-    def _build_system_prompt(user: AuthenticatedUser, current_draft: OrderDraft | None) -> str:
+    def _build_system_prompt(
+        user: AuthenticatedUser,
+        current_draft: OrderDraft | None,
+        recent_messages: list | None = None,
+    ) -> str:
         sections = [SYSTEM_PROMPT_TEMPLATE]
         if user.full_name:
             sections.append(f"Tên khách hàng hiện tại: {user.full_name}.")
+
+        if recent_messages:
+            seen_ids: set[str] = set()
+            recent_products: list[dict[str, object]] = []
+            for msg in reversed(recent_messages):
+                for prod in getattr(msg, "suggested_products", None) or []:
+                    if prod.id in seen_ids:
+                        continue
+                    seen_ids.add(prod.id)
+                    recent_products.append(
+                        {
+                            "product_id": prod.id,
+                            "name": prod.name,
+                            "price": prod.price,
+                            "restaurant_id": prod.restaurant_id,
+                            "restaurant_name": prod.restaurant_name,
+                            "restaurant_is_open": prod.restaurant_is_open,
+                        }
+                    )
+                    if len(recent_products) >= 12:
+                        break
+                if len(recent_products) >= 12:
+                    break
+            if recent_products:
+                sections.append(
+                    "CÁC MÓN VỪA ĐƯỢC GỢI Ý GẦN ĐÂY (dùng ngay `product_id` thật bên dưới khi khách chọn món từ danh sách vừa xem để gọi `build_order_draft`):\n"
+                    + json.dumps(recent_products, ensure_ascii=False)
+                )
 
         if current_draft is not None:
             compact_draft = {
