@@ -21,6 +21,20 @@ export interface BuyNowRequest {
   note?: string;
 }
 
+export interface DirectOrderItemRequest {
+  productId: string;
+  quantity: number;
+}
+
+export interface DirectOrderRequest {
+  items: DirectOrderItemRequest[];
+  addressId: string;
+  shippingService: ShippingService;
+  paymentMethod: PaymentMethod;
+  voucherCode?: string;
+  note?: string;
+}
+
 export interface CreatedOrder {
   orderId: string;
   orderCode: string;

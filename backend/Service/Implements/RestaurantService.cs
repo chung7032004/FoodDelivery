@@ -65,8 +65,11 @@ public class RestaurantService : IRestaurantService
 
     private bool ComputeIsOperating(Restaurant restaurant)
     {
-        var now = DateTime.Now.TimeOfDay;
-        if (restaurant.OpenTime <= restaurant.CloseTime)
+        if (restaurant.OpenTime == restaurant.CloseTime)
+            return true;
+
+        var now = DateTime.UtcNow.AddHours(7).TimeOfDay;
+        if (restaurant.OpenTime < restaurant.CloseTime)
             return now >= restaurant.OpenTime && now <= restaurant.CloseTime;
         return now >= restaurant.OpenTime || now <= restaurant.CloseTime;
     }
@@ -106,7 +109,7 @@ public class RestaurantService : IRestaurantService
             Name = restaurant.Name,
             Address = restaurant.Address,
             Phone = restaurant.Phone,
-            IsOpen = restaurant.IsOpen && ComputeIsOperating(restaurant),
+            IsOpen = restaurant.IsOpen,
             ClosingMessage = restaurant.ClosingMessage,
             OpenTime = restaurant.OpenTime,
             CloseTime = restaurant.CloseTime,

@@ -381,6 +381,131 @@ public class OrderService :IOrderService
         return result;
     }
 
+    public async Task<Result<CreateOrderResponseDto>> CreateDirectOrderAsync(Guid customerId, DirectOrderRequestDto request)
+    {
+        if (request.Items == null || request.Items.Count == 0)
+        {
+            return HttpErrors.BadRequest<CreateOrderResponseDto>(
+                "ORDER_ITEMS_REQUIRED",
+                "Đơn hàng phải có ít nhất một sản phẩm.");
+        }
+
+        if (request.Items.Any(i => i.ProductId == Guid.Empty || i.Quantity <= 0))
+        {
+            return HttpErrors.BadRequest<CreateOrderResponseDto>(
+                "INVALID_QUANTITY",
+                "Sản phẩm hoặc số lượng không hợp lệ.");
+        }
+
+        if (request.AddressId == Guid.Empty)
+        {
+            return HttpErrors.BadRequest<CreateOrderResponseDto>(
+                "ADDRESS_REQUIRED",
+                "Vui lòng chọn địa chỉ giao hàng.");
+        }
+
+        var address = await _addressRepository.GetByIdAsync(request.AddressId);
+        if (address == null)
+        {
+            return HttpErrors.NotFound<CreateOrderResponseDto>(
+                "ADDRESS_NOT_FOUND",
+                "Không tìm thấy địa chỉ giao hàng.");
+        }
+
+        if (address.UserId != customerId)
+        {
+            return HttpErrors.Forbidden<CreateOrderResponseDto>(
+                "FORBIDDEN",
+                "Không có quyền sử dụng địa chỉ này.");
+        }
+
+        var mergedItems = request.Items
+            .GroupBy(i => i.ProductId)
+            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(x => x.Quantity) })
+            .ToList();
+
+        var products = await _productRepository.GetByIdsAsync(mergedItems.Select(i => i.ProductId));
+        var productMap = products.ToDictionary(p => p.Id);
+
+        if (productMap.Count != mergedItems.Count)
+        {
+            return HttpErrors.NotFound<CreateOrderResponseDto>(
+                "PRODUCT_NOT_FOUND",
+                "Một hoặc nhiều sản phẩm trong đơn không tồn tại.");
+        }
+
+        var unavailableProduct = mergedItems
+            .Select(i => productMap[i.ProductId])
+            .FirstOrDefault(p => !p.IsAvailable);
+        if (unavailableProduct != null)
+        {
+            return HttpErrors.BadRequest<CreateOrderResponseDto>(
+                "PRODUCT_UNAVAILABLE",
+                $"Sản phẩm '{unavailableProduct.Name}' hiện đang ngừng bán.");
+        }
+
+        var restaurantIds = products.Select(p => p.RestaurantId).Distinct().ToList();
+        if (restaurantIds.Count > 1)
+        {
+            return HttpErrors.BadRequest<CreateOrderResponseDto>(
+                "MIXED_RESTAURANTS",
+                "Không thể đặt món từ nhiều quán trong cùng một đơn hàng.");
+        }
+
+        var restaurantId = restaurantIds[0];
+        var restaurant = await _restaurantRepository.GetByIdAsync(restaurantId);
+        if (restaurant == null)
+        {
+            return HttpErrors.BadRequest<CreateOrderResponseDto>(
+                "RESTAURANT_NOT_CONFIGURED",
+                "Cửa hàng chưa được cấu hình.");
+        }
+
+        if (restaurant.ApplicationStatus != RestaurantApplicationStatus.Approved)
+        {
+            return HttpErrors.BadRequest<CreateOrderResponseDto>(
+                "RESTAURANT_UNAVAILABLE",
+                "Cửa hàng hiện chưa sẵn sàng nhận đơn.");
+        }
+
+        if (!restaurant.IsOpen)
+        {
+            return HttpErrors.BadRequest<CreateOrderResponseDto>(
+                "RESTAURANT_CLOSE",
+                restaurant.ClosingMessage ?? "Quán tạm nghỉ.");
+        }
+
+        var items = mergedItems.Select(entry =>
+        {
+            var product = productMap[entry.ProductId];
+            var mainImage = product.ProductImages
+                .OrderByDescending(img => img.IsMain)
+                .ThenBy(img => img.DisplayOrder)
+                .Select(img => img.ImageUrl)
+                .FirstOrDefault() ?? string.Empty;
+
+            return new CreateOrderItemDto
+            {
+                ProductId = product.Id,
+                ProductName = product.Name,
+                ProductImage = mainImage,
+                Quantity = entry.Quantity,
+                UnitPrice = product.Price,
+                UnitCostSnapshot = product.CostPrice
+            };
+        }).ToList();
+
+        return await CreateOrderInternalAsync(
+            customerId,
+            request.AddressId,
+            restaurantId,
+            items,
+            request.Note,
+            request.ShippingService,
+            request.PaymentMethod,
+            request.VoucherCode);
+    }
+
     public async Task<Result<ShippingFeeResponseDto>> CalculateShippingFeeAsync(
         Guid addressId,
         Guid restaurantId,

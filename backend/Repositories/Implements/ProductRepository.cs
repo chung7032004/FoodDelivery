@@ -53,6 +53,26 @@ namespace FoodDelivery.Repositories.Implementations
                 .FirstOrDefaultAsync(p => p.Id == id);
         }
 
+        public async Task<List<Product>> GetByIdsAsync(IEnumerable<Guid> ids)
+        {
+            var distinctIds = ids
+                .Where(id => id != Guid.Empty)
+                .Distinct()
+                .ToList();
+
+            if (distinctIds.Count == 0)
+            {
+                return new List<Product>();
+            }
+
+            return await _context.Products
+                .AsNoTracking()
+                .Include(p => p.Category)
+                .Include(p => p.ProductImages)
+                .Where(p => distinctIds.Contains(p.Id))
+                .ToListAsync();
+        }
+
         public async Task<(bool Exists, decimal? CostPrice)> GetCostPriceAsync(Guid id)
         {
             var result = await _context.Products

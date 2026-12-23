@@ -49,6 +49,19 @@ public class OrdersController : ControllerBase
         return CreatedAtAction(nameof(GetOrderDetail),new { orderId = result.Data!.OrderId},result);
     }
 
+    [HttpPost("orders/direct")]
+    [HasPermission(PermissionConstants.Orders.Create)]
+    public async Task<IActionResult> CreateDirectOrder([FromBody] DirectOrderRequestDto request)
+    {
+        var customerId = User.GetUserId();
+        var result = await _orderService.CreateDirectOrderAsync(customerId, request);
+        if (!result.IsSuccess)
+        {
+            return result.ToActionResult();
+        }
+        return CreatedAtAction(nameof(GetOrderDetail), new { orderId = result.Data!.OrderId }, result);
+    }
+
     [HttpGet("orders/shipping-fee")]
     [HasPermission(PermissionConstants.Orders.View)]
     public async Task<IActionResult> CalculateShippingFee(
