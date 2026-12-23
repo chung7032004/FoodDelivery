@@ -4,6 +4,7 @@ import type {
   PagedResponse,
   CheckoutRequest,
   BuyNowRequest,
+  DirectOrderRequest,
   ShippingService,
   PaymentMethod,
   CreatedOrder,
@@ -17,6 +18,7 @@ import type {
 export type {
   CheckoutRequest,
   BuyNowRequest,
+  DirectOrderRequest,
   ShippingService,
   PaymentMethod,
   CreatedOrder,
@@ -34,6 +36,10 @@ export const orderService = {
   },
   checkout: async (request: CheckoutRequest): Promise<ApiResult<CreatedOrder>> => {
     const { data } = await api.post<ApiResult<CreatedOrder>>("/orders/checkout", request);
+    return data;
+  },
+  createDirectOrder: async (request: DirectOrderRequest): Promise<ApiResult<CreatedOrder>> => {
+    const { data } = await api.post<ApiResult<CreatedOrder>>("/orders/direct", request);
     return data;
   },
   calculateShippingFee: async (
