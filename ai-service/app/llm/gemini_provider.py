@@ -92,14 +92,15 @@ class GeminiLlmProvider(BaseLlmProvider):
 
             if msg.role == LlmMessageRole.ASSISTANT and msg.tool_calls:
                 for call in msg.tool_calls:
-                    parts.append(
-                        {
-                            "functionCall": {
-                                "name": call.name,
-                                "args": call.arguments or {},
-                            }
+                    fn_part: dict[str, Any] = {
+                        "functionCall": {
+                            "name": call.name,
+                            "args": call.arguments or {},
                         }
-                    )
+                    }
+                    if call.thought_signature:
+                        fn_part["thoughtSignature"] = call.thought_signature
+                    parts.append(fn_part)
 
             if parts:
                 contents.append(
@@ -113,18 +114,20 @@ class GeminiLlmProvider(BaseLlmProvider):
         root["contents"] = contents
 
         if request.tools:
-            root["tools"] = [
-                {
-                    "function_declarations": [
-                        {
-                            "name": tool.name,
-                            "description": tool.description,
-                            "parameters": tool.parameters_schema,
-                        }
-                        for tool in request.tools
-                    ]
+            declarations: list[dict[str, Any]] = []
+            for tool in request.tools:
+                decl: dict[str, Any] = {
+                    "name": tool.name,
+                    "description": tool.description,
                 }
-            ]
+                schema = tool.parameters_schema or {}
+                props = schema.get("properties") if isinstance(schema, dict) else None
+                # Gemini v1beta rejects OBJECT parameter schemas with empty properties.
+                if isinstance(props, dict) and len(props) > 0:
+                    decl["parameters"] = schema
+                declarations.append(decl)
+
+            root["tools"] = [{"function_declarations": declarations}]
 
         root["generationConfig"] = {"temperature": config.temperature}
         return root
@@ -169,16 +172,18 @@ class GeminiLlmProvider(BaseLlmProvider):
         for part in parts:
             if not isinstance(part, dict):
                 continue
-            if isinstance(part.get("text"), str) and part["text"]:
+            if isinstance(part.get("text"), str) and part["text"] and not part.get("thought"):
                 text_chunks.append(part["text"])
             fn_call = part.get("functionCall")
             if isinstance(fn_call, dict) and fn_call.get("name"):
                 args = fn_call.get("args")
+                thought_sig = part.get("thoughtSignature") or part.get("thought_signature")
                 tool_calls.append(
                     LlmToolCall(
                         id=f"gemini_{uuid.uuid4().hex}",
                         name=str(fn_call["name"]),
                         arguments=args if isinstance(args, dict) else {},
+                        thought_signature=str(thought_sig) if thought_sig else None,
                     )
                 )
 

@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     # Primary: Gemini
     gemini_enabled: bool = True
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_embedding_model: str = "gemini-embedding-001"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     gemini_priority: int = 1
@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     # Fallback 1: Groq
     groq_enabled: bool = True
     groq_api_key: str = ""
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_priority: int = 2
     groq_temperature: float = 0.2

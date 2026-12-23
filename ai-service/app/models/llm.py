@@ -17,6 +17,7 @@ class LlmToolCall(BaseModel):
     id: str
     name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
+    thought_signature: str | None = None
 
 
 class LlmMessage(BaseModel):
@@ -80,6 +81,7 @@ class LlmProviderCallResult(BaseModel):
             LlmFailureKind.TRANSIENT_ERROR,
             LlmFailureKind.TIMEOUT,
             LlmFailureKind.AUTH_ERROR,
+            LlmFailureKind.BAD_REQUEST,
             LlmFailureKind.INVALID_RESPONSE,
         }
 

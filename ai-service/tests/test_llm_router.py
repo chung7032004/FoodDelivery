@@ -252,3 +252,69 @@ async def test_router_raises_503_when_unconfigured_and_429_when_all_rate_limited
             )
     assert exc_429.value.status_code == 429
     assert exc_429.value.error_code == "AI_RATE_LIMITED"
+
+
+@pytest.mark.asyncio
+async def test_gemini_provider_omits_empty_tool_parameters_and_preserves_thought_signature():
+    captured_bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_bodies.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "role": "model",
+                            "parts": [
+                                {"text": "internal thought", "thought": True},
+                                {
+                                    "functionCall": {"name": "get_user_addresses", "args": {}},
+                                    "thoughtSignature": "sig-xyz-123",
+                                },
+                            ],
+                        }
+                    }
+                ]
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = GeminiLlmProvider(client)
+        cfg = AiProviderConfig(
+            name="GeminiPrimary",
+            kind="Gemini",
+            base_url="https://generativelanguage.googleapis.com/v1beta",
+            api_key="test-key",
+            model="gemini-2.5-flash",
+        )
+        req1 = LlmChatRequest(
+            messages=[LlmMessage(role=LlmMessageRole.USER, content="Đặt về nhà")],
+            tools=[
+                LlmToolDefinition(
+                    name="get_user_addresses",
+                    description="Lấy địa chỉ",
+                    parameters_schema={"type": "object", "properties": {}},
+                )
+            ],
+        )
+        res1 = await provider.complete(cfg, req1)
+
+        assert res1.is_success is True
+        assert res1.response is not None
+        assert res1.response.text is None  # thought text excluded
+        assert res1.response.tool_calls[0].thought_signature == "sig-xyz-123"
+        # Empty parameters schema omitted for Gemini v1beta compatibility
+        assert "parameters" not in captured_bodies[0]["tools"][0]["function_declarations"][0]
+
+        # Round 2 sends back assistant tool call with thoughtSignature preserved
+        req2 = LlmChatRequest(
+            messages=[
+                LlmMessage(role=LlmMessageRole.USER, content="Đặt về nhà"),
+                LlmMessage(role=LlmMessageRole.ASSISTANT, tool_calls=res1.response.tool_calls),
+                LlmMessage(role=LlmMessageRole.TOOL, tool_name="get_user_addresses", content='{"addresses":[]}'),
+            ]
+        )
+        await provider.complete(cfg, req2)
+        assert captured_bodies[1]["contents"][1]["parts"][0]["thoughtSignature"] == "sig-xyz-123"

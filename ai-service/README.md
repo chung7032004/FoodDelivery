@@ -3,7 +3,7 @@
 Microservice AI đặt đồ ăn tự động (**Chat-to-Order**) độc lập cho nền tảng **EatRush**, tách hoàn toàn khỏi `backend/` (.NET 8).
 
 ## Tính năng chính
-- **Multi-Provider LLM Router:** ưu tiên **Gemini (`gemini-2.5-flash`)** → tự động fallback sang **Groq (`llama-3.3-70b-versatile`)** → **OpenAI (`gpt-4o-mini`)** khi gặp `429`/hết quota/`5xx`/timeout, kèm cơ chế **cooldown** giảm độ trễ.
+- **Multi-Provider LLM Router:** ưu tiên **Gemini (`gemini-3.5-flash-lite`)** → tự động fallback sang **Groq (`openai/gpt-oss-120b`)** → **OpenAI (`gpt-4o-mini`)** khi gặp `429`/hết quota/`5xx`/timeout, kèm cơ chế **cooldown** giảm độ trễ.
 - **Hybrid Semantic Search (`pgvector` + Smart Ranking):** kết hợp tìm kiếm tiếng Việt không dấu, vector embedding trên **Neon PostgreSQL (`pgvector`)** và xếp hạng theo rating, khoảng cách GPS, ưu đãi voucher.
 - **Đơn nháp xác thực bằng dữ liệu thật (`OrderDraft`):** gọi trực tiếp Backend EatRush kèm JWT user để lấy giá món, phí ship thực tế và tự áp mã giảm giá tốt nhất; hỗ trợ chỉnh số lượng/địa chỉ/COD↔VNPay qua `/api/ai/draft/recalculate` với **0 token LLM**.
 - **Lưu lịch sử & Đo lường chuyển đổi trên PostgreSQL:** tự tạo các bảng `ai_chat_sessions`, `ai_chat_messages`, `ai_product_embeddings`, `ai_interaction_events` (không xung đột EF Core migrations).
