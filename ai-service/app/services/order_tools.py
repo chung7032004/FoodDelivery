@@ -161,8 +161,8 @@ class AiOrderToolsService:
                         },
                         "payment_method": {
                             "type": "string",
-                            "enum": ["Cash", "VnPay"],
-                            "description": "Hình thức thanh toán: Cash (COD) hoặc VnPay.",
+                            "enum": ["Cash", "VnPay", "Wallet"],
+                            "description": "Hình thức thanh toán: Cash (COD), VnPay, hoặc Wallet (ví nội bộ EatRush).",
                         },
                         "voucher_code": {
                             "type": "string",
@@ -178,6 +178,33 @@ class AiOrderToolsService:
                         },
                     },
                     "required": ["items"],
+                },
+            ),
+            LlmToolDefinition(
+                name="get_my_order_history",
+                description=(
+                    "Lấy lịch sử các đơn hàng gần đây của khách (kèm danh sách món, product_id thật, số lượng và các món hay ăn nhất). "
+                    "Dùng khi khách muốn đặt lại đơn cũ (vd: 'đặt lại đơn hôm qua', 'đặt lại đơn gần nhất') hoặc gợi ý món theo khẩu vị đã từng đặt."
+                ),
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "limit": {
+                            "type": "integer",
+                            "description": "Số đơn gần nhất cần xem (1-10, mặc định 5).",
+                        },
+                    },
+                },
+            ),
+            LlmToolDefinition(
+                name="get_my_active_orders",
+                description=(
+                    "Kiểm tra các đơn hàng đang xử lý / đang giao của khách (trạng thái, thời gian dự kiến, quán, thông tin tài xế và khoảng cách). "
+                    "Dùng khi khách hỏi 'đơn của mình tới đâu rồi?', 'shipper sắp tới chưa?', 'trạng thái đơn hàng hiện tại'."
+                ),
+                parameters_schema={
+                    "type": "object",
+                    "properties": {},
                 },
             ),
         ]
@@ -197,6 +224,10 @@ class AiOrderToolsService:
                 return await self.get_available_vouchers_tool(arguments, auth_header)
             if name == "build_order_draft":
                 return await self.build_order_draft_tool(arguments, auth_header)
+            if name == "get_my_order_history":
+                return await self.get_my_order_history_tool(arguments, auth_header)
+            if name == "get_my_active_orders":
+                return await self.get_my_active_orders_tool(auth_header)
             return ToolExecutionOutput(
                 tool_result_json=json.dumps(
                     {"ok": False, "error_code": "UNKNOWN_TOOL", "message": f"Tool '{name}' không tồn tại."},
@@ -523,10 +554,15 @@ class AiOrderToolsService:
             else:
                 merged_qty[pid] += qty
 
-        # Fetch authoritative product details & user addresses in parallel.
+        # Fetch authoritative product details, user addresses, and wallet balance in parallel.
         addresses_task = self._backend.get_my_addresses(auth_header)
+        wallet_balance_task = self._backend.get_wallet_balance(auth_header)
         product_tasks = [self._backend.get_product_by_id(pid) for pid in ordered_ids]
-        addresses, *product_details = await asyncio.gather(addresses_task, *product_tasks)
+        addresses, wallet_balance, *product_details = await asyncio.gather(
+            addresses_task,
+            wallet_balance_task,
+            *product_tasks,
+        )
 
         missing_ids = [pid for pid, detail in zip(ordered_ids, product_details) if detail is None]
         if missing_ids:
@@ -645,7 +681,12 @@ class AiOrderToolsService:
         shipping_service = "Express" if shipping_service_raw.lower() == "express" else "Standard"
 
         payment_raw = str(arguments.get("payment_method") or "Cash").strip().lower()
-        payment_method = "VnPay" if payment_raw in {"vnpay", "vn_pay", "online"} else "Cash"
+        if payment_raw in {"vnpay", "vn_pay", "online"}:
+            payment_method = "VnPay"
+        elif payment_raw in {"wallet", "vi", "ví", "vi noi bo", "ví nội bộ"}:
+            payment_method = "Wallet"
+        else:
+            payment_method = "Cash"
 
         draft_items: list[OrderDraftItem] = []
         subtotal = 0.0
@@ -736,6 +777,12 @@ class AiOrderToolsService:
             except BackendApiError as exc:
                 warnings.append(f"Không áp dụng được mã '{chosen_code}': {exc.message}")
 
+        if payment_method == "Wallet" and wallet_balance is not None and wallet_balance < total_amount:
+            warnings.append(
+                f"Số dư ví hiện tại ({wallet_balance:,.0f}đ) chưa đủ để thanh toán đơn này ({total_amount:,.0f}đ). "
+                "Bạn có thể đổi sang COD hoặc VNPay trên thẻ đơn hàng."
+            )
+
         draft = OrderDraft(
             restaurant_id=restaurant_id,
             restaurant_name=str(restaurant.get("name") or restaurant_groups[restaurant_id]["restaurant_name"]),
@@ -744,6 +791,7 @@ class AiOrderToolsService:
             address=selected_address,
             shipping_service=shipping_service,
             payment_method=payment_method,
+            wallet_balance=round(wallet_balance, 2) if wallet_balance is not None else None,
             voucher_code=applied_voucher_code,
             voucher_title=applied_voucher_title,
             note=str(arguments.get("note") or "").strip(),
@@ -768,6 +816,182 @@ class AiOrderToolsService:
             order_draft=draft,
             warnings=warnings,
         )
+
+    async def get_my_order_history_tool(
+        self,
+        arguments: dict[str, Any],
+        auth_header: str,
+    ) -> ToolExecutionOutput:
+        limit = min(max(_to_int(arguments.get("limit"), default=5), 1), 10)
+        history = await self._backend.get_my_order_history(auth_header, page=1, page_size=limit)
+        if not history:
+            return ToolExecutionOutput(
+                tool_result_json=json.dumps(
+                    {
+                        "ok": True,
+                        "count": 0,
+                        "orders": [],
+                        "favorite_dishes": [],
+                        "message": "Khách hàng chưa có đơn hàng nào trước đây.",
+                    },
+                    ensure_ascii=False,
+                )
+            )
+
+        order_ids = [str(o.get("orderId") or "") for o in history if o.get("orderId")]
+        details = await asyncio.gather(
+            *(self._backend.get_order_detail(auth_header, oid) for oid in order_ids)
+        )
+
+        orders_out: list[dict[str, Any]] = []
+        dish_counts: dict[str, dict[str, Any]] = {}
+
+        for summary, detail in zip(history, details):
+            oid = str(summary.get("orderId") or "")
+            raw_items = (detail.get("items") if isinstance(detail, dict) else None) or []
+            active_items: list[dict[str, Any]] = []
+            for item in raw_items:
+                if not isinstance(item, dict) or bool(item.get("isRemoved", False)):
+                    continue
+                pid = str(item.get("productId") or "")
+                pname = str(item.get("productName") or "")
+                qty = int(item.get("quantity") or 0)
+                unit_price = float(item.get("unitPrice") or 0.0)
+                if not pid or qty <= 0:
+                    continue
+                active_items.append(
+                    {
+                        "product_id": pid,
+                        "product_name": pname,
+                        "quantity": qty,
+                        "unit_price": unit_price,
+                    }
+                )
+                if pid not in dish_counts:
+                    dish_counts[pid] = {
+                        "product_id": pid,
+                        "product_name": pname,
+                        "times_ordered": 0,
+                        "total_quantity": 0,
+                        "last_price": unit_price,
+                    }
+                dish_counts[pid]["times_ordered"] += 1
+                dish_counts[pid]["total_quantity"] += qty
+
+            status_val = detail.get("currentStatus") if isinstance(detail, dict) else summary.get("currentStatus")
+            orders_out.append(
+                {
+                    "order_id": oid,
+                    "order_code": str(summary.get("orderCode") or ""),
+                    "created_at": str(summary.get("createdAt") or ""),
+                    "status": _format_order_status(status_val),
+                    "total_amount": float(summary.get("totalAmount") or 0.0),
+                    "voucher_code": detail.get("voucherCode") if isinstance(detail, dict) else None,
+                    "items": active_items,
+                }
+            )
+
+        favorites = sorted(
+            dish_counts.values(),
+            key=lambda d: (-int(d["times_ordered"]), -int(d["total_quantity"])),
+        )[:6]
+
+        payload = {
+            "ok": True,
+            "count": len(orders_out),
+            "orders": orders_out,
+            "favorite_dishes": favorites,
+        }
+        return ToolExecutionOutput(tool_result_json=json.dumps(payload, ensure_ascii=False))
+
+    async def get_my_active_orders_tool(self, auth_header: str) -> ToolExecutionOutput:
+        history = await self._backend.get_my_order_history(auth_header, page=1, page_size=15)
+        active_summaries = [
+            o for o in history if not _is_terminal_order_status(o.get("currentStatus"))
+        ][:5]
+
+        if not active_summaries:
+            return ToolExecutionOutput(
+                tool_result_json=json.dumps(
+                    {
+                        "ok": True,
+                        "count": 0,
+                        "active_orders": [],
+                        "message": "Hiện tại bạn không có đơn hàng nào đang xử lý hoặc đang giao.",
+                    },
+                    ensure_ascii=False,
+                )
+            )
+
+        order_ids = [str(o.get("orderId") or "") for o in active_summaries if o.get("orderId")]
+        details_and_tracking = await asyncio.gather(
+            *(
+                asyncio.gather(
+                    self._backend.get_order_detail(auth_header, oid),
+                    self._backend.get_order_tracking(auth_header, oid),
+                )
+                for oid in order_ids
+            )
+        )
+
+        active_out: list[dict[str, Any]] = []
+        for summary, (detail, tracking) in zip(active_summaries, details_and_tracking):
+            oid = str(summary.get("orderId") or "")
+            status_raw = (
+                tracking.get("status")
+                if isinstance(tracking, dict) and tracking.get("status") is not None
+                else (detail.get("currentStatus") if isinstance(detail, dict) else summary.get("currentStatus"))
+            )
+            items = [
+                {
+                    "product_name": str(i.get("productName") or ""),
+                    "quantity": int(i.get("quantity") or 0),
+                }
+                for i in ((detail.get("items") if isinstance(detail, dict) else None) or [])
+                if isinstance(i, dict) and not bool(i.get("isRemoved", False))
+            ]
+
+            shipper_distance_km: float | None = None
+            shipper_info: dict[str, Any] | None = None
+            if isinstance(tracking, dict) and tracking.get("shipperName"):
+                s_lat = _to_float(tracking.get("shipperLatitude"))
+                s_lon = _to_float(tracking.get("shipperLongitude"))
+                c_lat = _to_float(tracking.get("shippingLatitude"))
+                c_lon = _to_float(tracking.get("shippingLongitude"))
+                if s_lat is not None and s_lon is not None and c_lat is not None and c_lon is not None:
+                    shipper_distance_km = haversine_km(s_lat, s_lon, c_lat, c_lon)
+                shipper_info = {
+                    "name": tracking.get("shipperName"),
+                    "phone": tracking.get("shipperPhone"),
+                    "vehicle_type": tracking.get("shipperVehicleType"),
+                    "vehicle_plate": tracking.get("shipperVehiclePlate"),
+                    "distance_to_customer_km": shipper_distance_km,
+                }
+
+            active_out.append(
+                {
+                    "order_id": oid,
+                    "order_code": str(summary.get("orderCode") or ""),
+                    "status": _format_order_status(status_raw),
+                    "restaurant_name": tracking.get("restaurantName") if isinstance(tracking, dict) else None,
+                    "shipping_address": detail.get("shippingAddress") if isinstance(detail, dict) else None,
+                    "estimated_delivery_time": (
+                        tracking.get("estimatedDeliveryTime")
+                        if isinstance(tracking, dict)
+                        else summary.get("estimatedDeliveryTime")
+                    ),
+                    "total_amount": float(summary.get("totalAmount") or 0.0),
+                    "items": items,
+                    "shipper": shipper_info,
+                }
+            )
+
+        payload = {
+            "ok": True,
+            "count": len(active_out),
+            "active_orders": active_out,
+        }
+        return ToolExecutionOutput(tool_result_json=json.dumps(payload, ensure_ascii=False))
 
     async def _try_get_default_address(self, auth_header: str | None) -> UserAddress | None:
         if not auth_header:
@@ -803,6 +1027,36 @@ def _token_matches(
         and difflib.SequenceMatcher(None, tok, pt).ratio() >= 0.75
         for pt in product_tokens
     )
+
+
+def _is_terminal_order_status(status: Any) -> bool:
+    if isinstance(status, int):
+        return status in (7, 8)
+    s = str(status or "").strip().lower()
+    return s in {"7", "8", "completed", "cancelled", "canceled"}
+
+
+def _format_order_status(status: Any) -> str:
+    mapping = {
+        "1": "Chờ nhà hàng xác nhận",
+        "pending": "Chờ nhà hàng xác nhận",
+        "2": "Quán báo hết món - chờ khách xác nhận",
+        "waitingcustomerdecision": "Quán báo hết món - chờ khách xác nhận",
+        "3": "Đã xác nhận - đang tìm tài xế",
+        "confirmed": "Đã xác nhận - đang tìm tài xế",
+        "4": "Nhà hàng đang chuẩn bị món",
+        "preparing": "Nhà hàng đang chuẩn bị món",
+        "5": "Món đã sẵn sàng - chờ tài xế lấy",
+        "readyforpickup": "Món đã sẵn sàng - chờ tài xế lấy",
+        "6": "Tài xế đang giao hàng",
+        "shipping": "Tài xế đang giao hàng",
+        "7": "Đã hoàn tất",
+        "completed": "Đã hoàn tất",
+        "8": "Đã hủy",
+        "cancelled": "Đã hủy",
+    }
+    key = str(status or "").strip().lower()
+    return mapping.get(key, str(status or "Không rõ"))
 
 
 def _to_float(value: Any) -> float | None:

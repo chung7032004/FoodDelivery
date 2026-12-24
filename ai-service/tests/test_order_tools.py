@@ -165,6 +165,123 @@ def _build_mock_backend_transport() -> httpx.MockTransport:
                 return httpx.Response(404, json={"isSuccess": False, "errorCode": "RESTAURANT_NOT_FOUND", "message": "Not found"})
             return httpx.Response(200, json={"isSuccess": True, "data": rest})
 
+        if path == "/api/wallet":
+            if auth == "Bearer low-wallet-token":
+                return httpx.Response(200, json={"isSuccess": True, "data": {"balance": 30000}})
+            return httpx.Response(200, json={"isSuccess": True, "data": {"balance": 200000}})
+
+        if path == "/api/orders/history":
+            return httpx.Response(
+                200,
+                json={
+                    "isSuccess": True,
+                    "data": {
+                        "data": [
+                            {
+                                "orderId": "ord-active-1",
+                                "orderCode": "FD2026ACTIVE",
+                                "createdAt": "2026-12-24T07:30:00Z",
+                                "subtotal": 100000,
+                                "totalAmount": 115000,
+                                "shippingFee": 15000,
+                                "estimatedDeliveryTime": "2026-12-24T08:00:00Z",
+                                "currentStatus": 6,
+                            },
+                            {
+                                "orderId": "ord-done-1",
+                                "orderCode": "FD2026DONE",
+                                "createdAt": "2026-12-23T05:00:00Z",
+                                "subtotal": 75000,
+                                "totalAmount": 90000,
+                                "shippingFee": 15000,
+                                "estimatedDeliveryTime": "2026-12-23T05:30:00Z",
+                                "currentStatus": 7,
+                            },
+                        ],
+                        "meta": {"totalCount": 2},
+                    },
+                },
+            )
+
+        if path == "/api/orders/ord-active-1":
+            return httpx.Response(
+                200,
+                json={
+                    "isSuccess": True,
+                    "data": {
+                        "orderId": "ord-active-1",
+                        "orderCode": "FD2026ACTIVE",
+                        "shippingAddress": "123 Lê Lợi, Q1",
+                        "currentStatus": 6,
+                        "totalAmount": 115000,
+                        "items": [
+                            {
+                                "productId": prod_near_good,
+                                "productName": "Cơm sườn bì chả",
+                                "quantity": 2,
+                                "unitPrice": 50000,
+                                "isRemoved": False,
+                            }
+                        ],
+                    },
+                },
+            )
+
+        if path == "/api/orders/ord-active-1/tracking":
+            return httpx.Response(
+                200,
+                json={
+                    "isSuccess": True,
+                    "data": {
+                        "orderId": "ord-active-1",
+                        "orderCode": "FD2026ACTIVE",
+                        "status": 6,
+                        "restaurantName": "Cơm Tấm Sài Gòn",
+                        "estimatedDeliveryTime": "2026-12-24T08:00:00Z",
+                        "shippingLatitude": 10.7769,
+                        "shippingLongitude": 106.7009,
+                        "shipperName": "Nguyễn Tài Xế",
+                        "shipperPhone": "0909999999",
+                        "shipperVehicleType": "Xe máy",
+                        "shipperVehiclePlate": "59X1-123.45",
+                        "shipperLatitude": 10.7790,
+                        "shipperLongitude": 106.7015,
+                    },
+                },
+            )
+
+        if path == "/api/orders/ord-done-1":
+            return httpx.Response(
+                200,
+                json={
+                    "isSuccess": True,
+                    "data": {
+                        "orderId": "ord-done-1",
+                        "orderCode": "FD2026DONE",
+                        "shippingAddress": "123 Lê Lợi, Q1",
+                        "currentStatus": 7,
+                        "totalAmount": 90000,
+                        "voucherCode": "BEST20K",
+                        "items": [
+                            {
+                                "productId": prod_near_good,
+                                "productName": "Cơm sườn bì chả",
+                                "quantity": 1,
+                                "unitPrice": 50000,
+                                "isRemoved": False,
+                            },
+                            {
+                                "productId": prod_drink,
+                                "productName": "Trà đào cam sả",
+                                "quantity": 1,
+                                "unitPrice": 25000,
+                                "isRemoved": False,
+                            },
+                        ],
+                    },
+                },
+            )
+
         if path == "/api/address":
             if auth == "Bearer empty-address-token":
                 return httpx.Response(200, json={"isSuccess": True, "data": []})
@@ -383,3 +500,58 @@ def test_draft_recalculate_endpoint_requires_auth_and_recalculates_without_llm()
         assert body["order_draft"]["shipping_fee"] == 15000.0
         assert body["order_draft"]["voucher_code"] == "BEST20K"
         assert body["order_draft"]["total_amount"] == 95000.0
+
+
+@pytest.mark.asyncio
+async def test_build_order_draft_with_wallet_reports_balance_and_warns_when_insufficient():
+    async with httpx.AsyncClient(transport=_build_mock_backend_transport()) as client:
+        tools = AiOrderToolsService(BackendClient(client, "http://backend.test/api"))
+
+        enough = await tools.build_order_draft_tool(
+            {
+                "items": [{"product_id": "aaaa1111-1111-1111-1111-111111111111", "quantity": 2}],
+                "payment_method": "ví nội bộ",
+            },
+            auth_header="Bearer valid-token",
+        )
+        assert enough.order_draft is not None
+        assert enough.order_draft.payment_method == "Wallet"
+        assert enough.order_draft.wallet_balance == 200000.0
+        assert enough.warnings == []
+
+        low = await tools.build_order_draft_tool(
+            {
+                "items": [{"product_id": "aaaa1111-1111-1111-1111-111111111111", "quantity": 2}],
+                "payment_method": "Wallet",
+            },
+            auth_header="Bearer low-wallet-token",
+        )
+        assert low.order_draft is not None
+        assert low.order_draft.payment_method == "Wallet"
+        assert low.order_draft.wallet_balance == 30000.0
+        assert any("Số dư ví hiện tại" in w for w in low.warnings)
+
+
+@pytest.mark.asyncio
+async def test_get_my_order_history_and_active_orders_tools():
+    async with httpx.AsyncClient(transport=_build_mock_backend_transport()) as client:
+        tools = AiOrderToolsService(BackendClient(client, "http://backend.test/api"))
+
+        history_out = await tools.execute_tool("get_my_order_history", {"limit": 5}, "Bearer valid-token")
+        history_data = json.loads(history_out.tool_result_json)
+        assert history_data["ok"] is True
+        assert history_data["count"] == 2
+        assert history_data["favorite_dishes"][0]["product_name"] == "Cơm sườn bì chả"
+        assert history_data["favorite_dishes"][0]["times_ordered"] == 2
+        assert history_data["orders"][1]["items"][0]["product_id"] == "aaaa1111-1111-1111-1111-111111111111"
+
+        active_out = await tools.execute_tool("get_my_active_orders", {}, "Bearer valid-token")
+        active_data = json.loads(active_out.tool_result_json)
+        assert active_data["ok"] is True
+        # Completed order (status 7) must be excluded, leaving only the shipping order (status 6)
+        assert active_data["count"] == 1
+        active_order = active_data["active_orders"][0]
+        assert active_order["order_code"] == "FD2026ACTIVE"
+        assert active_order["status"] == "Tài xế đang giao hàng"
+        assert active_order["shipper"]["name"] == "Nguyễn Tài Xế"
+        assert active_order["shipper"]["distance_to_customer_km"] is not None
