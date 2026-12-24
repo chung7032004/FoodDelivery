@@ -103,6 +103,13 @@ namespace FoodDelivery.Migrations
                     b.Property<Guid>("CartId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ModifierSignature")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasDefaultValue("");
+
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid");
 
@@ -121,10 +128,32 @@ namespace FoodDelivery.Migrations
 
                     b.HasIndex("RestaurantId");
 
-                    b.HasIndex("CartId", "ProductId")
+                    b.HasIndex("CartId", "ProductId", "ModifierSignature")
                         .IsUnique();
 
                     b.ToTable("CartItems");
+                });
+
+            modelBuilder.Entity("FoodDelivery.Entities.CartItemModifier", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CartItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ModifierOptionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ModifierOptionId");
+
+                    b.HasIndex("CartItemId", "ModifierOptionId")
+                        .IsUnique();
+
+                    b.ToTable("CartItemModifiers");
                 });
 
             modelBuilder.Entity("FoodDelivery.Entities.Category", b =>
@@ -163,6 +192,96 @@ namespace FoodDelivery.Migrations
                     b.HasIndex("RestaurantId");
 
                     b.ToTable("Categories");
+                });
+
+            modelBuilder.Entity("FoodDelivery.Entities.ModifierGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRequired")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("MaxSelect")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MinSelect")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid>("RestaurantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SelectionType")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RestaurantId", "DisplayOrder");
+
+                    b.ToTable("ModifierGroups");
+                });
+
+            modelBuilder.Entity("FoodDelivery.Entities.ModifierOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("CostDelta")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsAvailable")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ModifierGroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<decimal>("PriceDelta")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ModifierGroupId", "DisplayOrder");
+
+                    b.ToTable("ModifierOptions");
                 });
 
             modelBuilder.Entity("FoodDelivery.Entities.Notification", b =>
@@ -487,6 +606,43 @@ namespace FoodDelivery.Migrations
                     b.HasIndex("OrderId");
 
                     b.ToTable("OrderItems");
+                });
+
+            modelBuilder.Entity("FoodDelivery.Entities.OrderItemModifier", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("CostDeltaSnapshot")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("GroupNameSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid?>("ModifierOptionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OptionNameSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid>("OrderItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("PriceDeltaSnapshot")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderItemId");
+
+                    b.ToTable("OrderItemModifiers");
                 });
 
             modelBuilder.Entity("FoodDelivery.Entities.OrderStatusHistory", b =>
@@ -1442,6 +1598,24 @@ namespace FoodDelivery.Migrations
                     b.HasIndex("ProductId");
 
                     b.ToTable("ProductImages");
+                });
+
+            modelBuilder.Entity("FoodDelivery.Entities.ProductModifierGroup", b =>
+                {
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ModifierGroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("integer");
+
+                    b.HasKey("ProductId", "ModifierGroupId");
+
+                    b.HasIndex("ModifierGroupId");
+
+                    b.ToTable("ProductModifierGroups");
                 });
 
             modelBuilder.Entity("FoodDelivery.Entities.RefreshToken", b =>
@@ -3375,6 +3549,25 @@ namespace FoodDelivery.Migrations
                     b.Navigation("Restaurant");
                 });
 
+            modelBuilder.Entity("FoodDelivery.Entities.CartItemModifier", b =>
+                {
+                    b.HasOne("FoodDelivery.Entities.CartItem", "CartItem")
+                        .WithMany("Modifiers")
+                        .HasForeignKey("CartItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FoodDelivery.Entities.ModifierOption", "ModifierOption")
+                        .WithMany()
+                        .HasForeignKey("ModifierOptionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CartItem");
+
+                    b.Navigation("ModifierOption");
+                });
+
             modelBuilder.Entity("FoodDelivery.Entities.Category", b =>
                 {
                     b.HasOne("FoodDelivery.Entities.Restaurant", "Restaurant")
@@ -3383,6 +3576,28 @@ namespace FoodDelivery.Migrations
                         .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("Restaurant");
+                });
+
+            modelBuilder.Entity("FoodDelivery.Entities.ModifierGroup", b =>
+                {
+                    b.HasOne("FoodDelivery.Entities.Restaurant", "Restaurant")
+                        .WithMany("ModifierGroups")
+                        .HasForeignKey("RestaurantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Restaurant");
+                });
+
+            modelBuilder.Entity("FoodDelivery.Entities.ModifierOption", b =>
+                {
+                    b.HasOne("FoodDelivery.Entities.ModifierGroup", "ModifierGroup")
+                        .WithMany("Options")
+                        .HasForeignKey("ModifierGroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ModifierGroup");
                 });
 
             modelBuilder.Entity("FoodDelivery.Entities.Notification", b =>
@@ -3503,6 +3718,17 @@ namespace FoodDelivery.Migrations
                     b.Navigation("Order");
                 });
 
+            modelBuilder.Entity("FoodDelivery.Entities.OrderItemModifier", b =>
+                {
+                    b.HasOne("FoodDelivery.Entities.OrderItem", "OrderItem")
+                        .WithMany("Modifiers")
+                        .HasForeignKey("OrderItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("OrderItem");
+                });
+
             modelBuilder.Entity("FoodDelivery.Entities.OrderStatusHistory", b =>
                 {
                     b.HasOne("FoodDelivery.Entities.User", "ChangeByUser")
@@ -3559,6 +3785,25 @@ namespace FoodDelivery.Migrations
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Product");
+                });
+
+            modelBuilder.Entity("FoodDelivery.Entities.ProductModifierGroup", b =>
+                {
+                    b.HasOne("FoodDelivery.Entities.ModifierGroup", "ModifierGroup")
+                        .WithMany("ProductModifierGroups")
+                        .HasForeignKey("ModifierGroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FoodDelivery.Entities.Product", "Product")
+                        .WithMany("ProductModifierGroups")
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ModifierGroup");
 
                     b.Navigation("Product");
                 });
@@ -3795,9 +4040,21 @@ namespace FoodDelivery.Migrations
                     b.Navigation("CartItems");
                 });
 
+            modelBuilder.Entity("FoodDelivery.Entities.CartItem", b =>
+                {
+                    b.Navigation("Modifiers");
+                });
+
             modelBuilder.Entity("FoodDelivery.Entities.Category", b =>
                 {
                     b.Navigation("Products");
+                });
+
+            modelBuilder.Entity("FoodDelivery.Entities.ModifierGroup", b =>
+                {
+                    b.Navigation("Options");
+
+                    b.Navigation("ProductModifierGroups");
                 });
 
             modelBuilder.Entity("FoodDelivery.Entities.Order", b =>
@@ -3814,6 +4071,8 @@ namespace FoodDelivery.Migrations
 
             modelBuilder.Entity("FoodDelivery.Entities.OrderItem", b =>
                 {
+                    b.Navigation("Modifiers");
+
                     b.Navigation("Review");
                 });
 
@@ -3828,12 +4087,16 @@ namespace FoodDelivery.Migrations
 
                     b.Navigation("ProductImages");
 
+                    b.Navigation("ProductModifierGroups");
+
                     b.Navigation("Reviews");
                 });
 
             modelBuilder.Entity("FoodDelivery.Entities.Restaurant", b =>
                 {
                     b.Navigation("Categories");
+
+                    b.Navigation("ModifierGroups");
 
                     b.Navigation("Orders");
 

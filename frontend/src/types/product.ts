@@ -1,3 +1,5 @@
+import type { ModifierGroupDto } from "./modifier";
+
 export interface ProductResponseDto {
   id: string;
   name: string;
@@ -52,6 +54,7 @@ export interface ProductDetailResponseDto {
 
   averageRating: number;
   reviewCount: number;
+  modifierGroups?: ModifierGroupDto[];
 }
 
 export interface ProductForm {

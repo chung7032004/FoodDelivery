@@ -33,11 +33,15 @@ export const cartService = {
     }
   },
 
-  addItem: (productId: string, quantity: number) =>
-    api.post("/cart", { productId, quantity }),
+  addItem: (productId: string, quantity: number, modifierOptionIds?: string[]) =>
+    api.post("/cart", {
+      productId,
+      quantity,
+      ...(modifierOptionIds && modifierOptionIds.length > 0 ? { modifierOptionIds } : {}),
+    }),
 
-  updateQuantity: (productId: string, quantity: number) =>
-    api.patch(`/cart/item/${productId}`, { quantity }),
+  updateQuantity: (itemOrProductId: string, quantity: number) =>
+    api.patch(`/cart/item/${itemOrProductId}`, { quantity }),
 
-  removeItem: (productId: string) => api.delete(`/cart/item/${productId}`),
+  removeItem: (itemOrProductId: string) => api.delete(`/cart/item/${itemOrProductId}`),
 };

@@ -14,14 +14,36 @@ public class CartItemRepository : ICartItemRepository
     {
         return await _context.CartItems.FindAsync(id);
     }
+    public async Task<CartItem?> GetByIdAndCustomerIdAsync(Guid cartItemId, Guid customerId)
+    {
+        return await _context.CartItems
+            .Include(ci => ci.Product)
+            .Include(ci => ci.Modifiers)
+                .ThenInclude(m => m.ModifierOption)
+                    .ThenInclude(o => o.ModifierGroup)
+            .FirstOrDefaultAsync(ci => ci.Id == cartItemId && ci.Cart.CustomerId == customerId);
+    }
     public async Task<CartItem?> GetByCartIdAndProductIdAsync(Guid cartId, Guid productId)
     {
         return await _context.CartItems.FirstOrDefaultAsync(ci=> ci.CartId == cartId && ci.ProductId == productId);
+    }
+    public async Task<CartItem?> GetByCartProductAndSignatureAsync(Guid cartId, Guid productId, string modifierSignature)
+    {
+        var sig = modifierSignature ?? string.Empty;
+        return await _context.CartItems
+            .Include(ci => ci.Modifiers)
+            .FirstOrDefaultAsync(ci =>
+                ci.CartId == cartId &&
+                ci.ProductId == productId &&
+                ci.ModifierSignature == sig);
     }
     public async Task<List<CartItem>> GetByCartIdAsync(Guid cartId)
     {
         return await _context.CartItems.AsNoTracking()
             .Include(ci=>ci.Product)
+            .Include(ci => ci.Modifiers)
+                .ThenInclude(m => m.ModifierOption)
+                    .ThenInclude(o => o.ModifierGroup)
             .Where(ci=>ci.CartId==cartId)
             .ToListAsync();
     }
@@ -29,7 +51,11 @@ public class CartItemRepository : ICartItemRepository
     {
         return await _context.CartItems
             .Include(ci=>ci.Product)
+                .ThenInclude(p => p.ProductImages)
             .Include(ci=>ci.Cart)
+            .Include(ci => ci.Modifiers)
+                .ThenInclude(m => m.ModifierOption)
+                    .ThenInclude(o => o.ModifierGroup)
             .Where(ci=>
                 ids.Contains(ci.Id)&&
                 ci.Cart.CustomerId == customerId

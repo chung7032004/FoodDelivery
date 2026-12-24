@@ -9,11 +9,13 @@ using FoodDelivery.Repositories.Implements;
 using FoodDelivery.Repositories.Interfaces;
 using FoodDelivery.Service.Implementations;
 using FoodDelivery.Service.Implements;
+using FoodDelivery.Service.Implements.Modifiers;
 using FoodDelivery.Service.Implements.Payment;
 using FoodDelivery.Service.Implements.Shipping;
 using FoodDelivery.Service.Implements.StateMachine;
 using FoodDelivery.Service.Implements.Voucher;
 using FoodDelivery.Service.Interfaces;
+using FoodDelivery.Service.Interfaces.IModifiers;
 using FoodDelivery.Service.Interfaces.IPayment;
 using FoodDelivery.Service.Interfaces.IShipping;
 using FoodDelivery.Service.Interfaces.IVoucher;
@@ -162,6 +164,17 @@ builder.Services.AddScoped<IReviewRepository,ReviewRepository>();
 builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
 builder.Services.AddScoped<IPasswordResetOtpRepository,PasswordResetOtpRepository>();
 builder.Services.AddScoped<IVoucherRepository, VoucherRepository>();
+builder.Services.AddScoped<IModifierRepository, ModifierRepository>();
+
+// Product Modifiers / Toppings (SOLID: Chain of Responsibility + Decorator + Snapshot)
+builder.Services.AddScoped<IModifierValidationHandler, DuplicateOptionCheckHandler>();
+builder.Services.AddScoped<IModifierValidationHandler, OptionBelongsToProductHandler>();
+builder.Services.AddScoped<IModifierValidationHandler, OptionAvailabilityHandler>();
+builder.Services.AddScoped<IModifierValidationHandler, GroupSelectionBoundsHandler>();
+builder.Services.AddScoped<IModifierValidationChain, ModifierValidationChain>();
+builder.Services.AddScoped<IProductPriceCalculator, ProductPriceCalculator>();
+builder.Services.AddScoped<IProductModifierResolver, ProductModifierResolver>();
+builder.Services.AddScoped<IModifierManagementService, ModifierManagementService>();
 
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IAccountService, AccountService>();
@@ -202,6 +215,7 @@ builder.Services.Configure<VnpayOptions>(
 builder.Services.AddScoped<IVnPayService, VnPayService>();
 builder.Services.AddScoped<IPaymentGateway, CashPaymentGateway>();
 builder.Services.AddScoped<IPaymentGateway, VnPayPaymentGateway>();
+builder.Services.AddScoped<IPaymentGateway, WalletPaymentGateway>();
 builder.Services.AddScoped<IPaymentGatewayResolver, PaymentGatewayResolver>();
 
 builder.Services.AddMemoryCache();

@@ -45,6 +45,8 @@ public class OrderRepository : IOrderRepository
                 .ThenInclude(od=>od.CancelledByUser)
             .Include(o=>o.OrderItems)
                 .ThenInclude(orderItem => orderItem.Review)
+            .Include(o => o.OrderItems)
+                .ThenInclude(orderItem => orderItem.Modifiers)
             .Include(o=>o.OrderStatusHistories)
                 .ThenInclude(h=>h.ChangeByUser)
             .FirstOrDefaultAsync(o=>orderId == o.Id);

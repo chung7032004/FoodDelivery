@@ -103,6 +103,19 @@ export function CartPage() {
                   <div className="min-w-0 flex-1">
                     <Link to={`/product/${item.productId}`} className="font-semibold hover:text-[#fb6900]">{item.productName}</Link>
                     <p className="mt-1 text-sm text-slate-500">{item.categoryName}</p>
+                    {item.modifiers && item.modifiers.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {item.modifiers.map((mod, idx) => (
+                          <span
+                            key={`${item.id}-mod-${idx}`}
+                            className="rounded-md bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-800"
+                          >
+                            {mod.optionName}
+                            {mod.priceDelta > 0 ? ` (+${formatVnd(mod.priceDelta)})` : ""}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     <p className="mt-2 font-semibold text-[#fb6900]">{formatVnd(item.price)}</p>
                     <div className="mt-3 flex items-center justify-between gap-3">
                       <div className="flex items-center border border-slate-300 rounded-md">
@@ -110,8 +123,8 @@ export function CartPage() {
                           aria-label={`Giảm số lượng ${item.productName}`}
                           disabled={updateMutation.isPending || removeMutation.isPending}
                           onClick={() => item.quantity === 1
-                            ? removeMutation.mutate(item.productId)
-                            : updateMutation.mutate({ productId: item.productId, quantity: item.quantity - 1 })}
+                            ? removeMutation.mutate(item.id)
+                            : updateMutation.mutate({ productId: item.id, quantity: item.quantity - 1 })}
                           className="w-8 h-8 flex items-center justify-center hover:bg-slate-100 disabled:opacity-50"
                         >
                           <Minus size={14} />
@@ -120,7 +133,7 @@ export function CartPage() {
                         <button
                           aria-label={`Tăng số lượng ${item.productName}`}
                           disabled={updateMutation.isPending || removeMutation.isPending}
-                          onClick={() => updateMutation.mutate({ productId: item.productId, quantity: item.quantity + 1 })}
+                          onClick={() => updateMutation.mutate({ productId: item.id, quantity: item.quantity + 1 })}
                           className="w-8 h-8 flex items-center justify-center hover:bg-slate-100 disabled:opacity-50"
                         >
                           <Plus size={14} />
@@ -129,7 +142,7 @@ export function CartPage() {
                       <button
                         aria-label={`Xóa ${item.productName} khỏi giỏ hàng`}
                         disabled={removeMutation.isPending}
-                        onClick={() => removeMutation.mutate(item.productId)}
+                        onClick={() => removeMutation.mutate(item.id)}
                         className="p-2 text-slate-400 hover:text-red-600 disabled:opacity-50"
                       >
                         <Trash2 size={17} />

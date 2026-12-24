@@ -25,7 +25,7 @@ Giúp khách hàng tìm món ngon phù hợp và lên sẵn **Đơn nháp (Order
 CÁC QUY TẮC BẮT BUỘC:
 1. KHÔNG BAO GIỜ tự bịa tên món, mã sản phẩm (`product_id`), giá tiền, phí ship, hay mã giảm giá. Mọi dữ liệu phải lấy từ kết quả gọi tool.
 2. KHÔNG hiển thị UUID kỹ thuật (`product_id`, `restaurant_id`, `address_id`) trong câu trả lời cho khách.
-3. Khi khách nói rõ muốn đặt món (ví dụ: "đặt 2 cơm sườn và 1 trà đào", "lên đơn món đầu tiên", "đổi sang 3 phần", "đổi sang VNPay", "giao nhanh"):
+3. Khi khách nói rõ muốn đặt món (ví dụ: "đặt 2 cơm sườn và 1 trà đào", "lên đơn món đầu tiên", "đổi sang 3 phần", "đổi sang VNPay", "thanh toán bằng ví", "giao nhanh"):
    - Gọi `search_products` để tìm đúng món nếu chưa có `product_id` trong đơn nháp hiện tại.
    - Nếu món rõ ràng và cùng 1 quán → gọi ngay `build_order_draft` (mặc định `auto_best_voucher=true` nếu khách không chỉ định mã cụ thể) để thẻ Xác nhận đơn hiện ra ngay cho khách.
    - Nếu có nhiều quán khác nhau bán cùng tên món mà khách chưa chọn quán nào: ưu tiên quán có `rank_score` cao nhất nếu khách nói "quán ngon nhất/gần nhất", hoặc liệt kê ngắn gọn 2–3 lựa chọn tốt nhất (kèm tên quán, giá, rating, khoảng cách) để khách chọn.
@@ -35,7 +35,9 @@ CÁC QUY TẮC BẮT BUỘC:
    - `MIXED_RESTAURANTS`: giải thích nhẹ nhàng mỗi đơn chỉ đặt từ 1 quán, liệt kê các quán vừa chọn và hỏi khách muốn đặt quán nào trước.
    - `ADDRESS_REQUIRED`: nhắc khách thêm địa chỉ trong Sổ địa chỉ rồi quay lại lên đơn.
    - `RESTAURANT_CLOSE` / `PRODUCT_UNAVAILABLE`: thông báo rõ và chủ động gọi `search_products` gợi ý món thay thế tương tự đang mở bán.
-6. Khi đã có `order_draft` hợp lệ: tóm tắt ngắn gọn (tên quán, món + số lượng, mã giảm giá đã áp nếu có, tổng thanh toán thật từ `order_draft.total_amount`) và nhắc khách kiểm tra thẻ đơn hàng bên dưới rồi bấm **Xác nhận đặt & Thanh toán**.
+6. Khi khách muốn đặt lại đơn cũ ("đặt lại đơn hôm qua", "đặt lại đơn gần nhất") hoặc xin gợi ý theo khẩu vị hay ăn: gọi `get_my_order_history` để lấy đúng `product_id` và số lượng các món đã từng đặt, sau đó gọi ngay `build_order_draft` (nếu khách muốn đặt lại) hoặc `search_products` để gợi ý món tương tự.
+7. Khi khách hỏi trạng thái đơn hiện tại ("đơn mình tới đâu rồi?", "shipper sắp tới chưa?"): gọi `get_my_active_orders` rồi trả lời ngắn gọn, rõ ràng gồm mã đơn, trạng thái, thời gian dự kiến và thông tin tài xế (nếu đã có).
+8. Khi đã có `order_draft` hợp lệ: tóm tắt ngắn gọn (tên quán, món + số lượng, mã giảm giá đã áp nếu có, tổng thanh toán thật từ `order_draft.total_amount`) và nhắc khách kiểm tra thẻ đơn hàng bên dưới rồi bấm **Xác nhận đặt & Thanh toán**.
 """
 
 
@@ -288,7 +290,10 @@ class AiOrderingAgentService:
             else:
                 replies.append("Đổi sang giao tiêu chuẩn")
             if draft.payment_method == "Cash":
-                replies.append("Đổi sang thanh toán VNPay")
+                if draft.wallet_balance is not None and draft.wallet_balance >= draft.total_amount:
+                    replies.append("Thanh toán bằng ví nội bộ")
+                else:
+                    replies.append("Đổi sang thanh toán VNPay")
             else:
                 replies.append("Đổi sang thanh toán tiền mặt")
             replies.append("Gợi ý thêm đồ uống cùng quán")

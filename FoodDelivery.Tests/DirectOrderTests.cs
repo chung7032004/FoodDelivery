@@ -280,13 +280,13 @@ public class DirectOrderTests
 
             var cashGateway = new Mock<IPaymentGateway>();
             cashGateway
-                .Setup(g => g.CreatePaymentUrlAsync(It.IsAny<Order>(), It.IsAny<HttpContext>()))
-                .ReturnsAsync((string?)null);
+                .Setup(g => g.ExecuteAsync(It.IsAny<Order>(), It.IsAny<HttpContext?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Result<PaymentExecutionResult>.Success(new PaymentExecutionResult(PaymentStatus.Unpaid, null)));
 
             var vnPayGateway = new Mock<IPaymentGateway>();
             vnPayGateway
-                .Setup(g => g.CreatePaymentUrlAsync(It.IsAny<Order>(), It.IsAny<HttpContext>()))
-                .ReturnsAsync(vnPayUrl);
+                .Setup(g => g.ExecuteAsync(It.IsAny<Order>(), It.IsAny<HttpContext?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Result<PaymentExecutionResult>.Success(new PaymentExecutionResult(PaymentStatus.Unpaid, vnPayUrl)));
 
             var gatewayResolver = new Mock<IPaymentGatewayResolver>();
             gatewayResolver.Setup(r => r.IsSupported(It.IsAny<PaymentMethod>())).Returns(true);

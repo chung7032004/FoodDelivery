@@ -107,6 +107,7 @@ export default function ProductDetailPage() {
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState("desc");
   const [showRestaurantLocation, setShowRestaurantLocation] = useState(false);
+  const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string[]>>({});
   const { productId } = useParams<{ productId: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -171,11 +172,68 @@ export default function ProductDetailPage() {
     },
     enabled: showRestaurantLocation && Boolean(defaultAddress && restaurantId),
   });
+  const modifierGroups = productDetail?.data?.modifierGroups ?? [];
+  const selectedOptionIds = Object.values(selectedByGroup).flat();
+  const modifierPriceDelta = modifierGroups
+    .flatMap((g) => g.options)
+    .filter((o) => selectedOptionIds.includes(o.id))
+    .reduce((sum, o) => sum + o.priceDelta, 0);
+  const effectiveUnitPrice = (productDetail?.data?.price ?? 0) + modifierPriceDelta;
+
+  const missingRequiredGroup = modifierGroups.find((g) => {
+    const picked = (selectedByGroup[g.id] ?? []).length;
+    const minNeeded = g.isRequired ? Math.max(1, g.minSelect) : Math.max(0, g.minSelect);
+    return picked < minNeeded;
+  });
+
+  // Auto-select first available option for required single-select groups (e.g. Size M)
+  useEffect(() => {
+    const groups = productDetail?.data?.modifierGroups ?? [];
+    if (groups.length === 0) {
+      setSelectedByGroup({});
+      return;
+    }
+    const defaults: Record<string, string[]> = {};
+    for (const g of groups) {
+      if (g.selectionType === 0 && g.isRequired) {
+        const firstAvailable = g.options.find((o) => o.isAvailable);
+        if (firstAvailable) {
+          defaults[g.id] = [firstAvailable.id];
+        }
+      }
+    }
+    setSelectedByGroup(defaults);
+  }, [productDetail?.data?.id]);
+
+  const handleToggleOption = (groupId: string, optionId: string, selectionType: 0 | 1, maxSelect: number) => {
+    setSelectedByGroup((prev) => {
+      const current = prev[groupId] ?? [];
+      if (selectionType === 0) {
+        return { ...prev, [groupId]: [optionId] };
+      }
+      if (current.includes(optionId)) {
+        return { ...prev, [groupId]: current.filter((id) => id !== optionId) };
+      }
+      if (maxSelect > 0 && current.length >= maxSelect) {
+        appToast.warning(`Nhóm này chỉ được chọn tối đa ${maxSelect} mục.`);
+        return prev;
+      }
+      return { ...prev, [groupId]: [...current, optionId] };
+    });
+  };
+
   const addToCartMutation = useMutation({
-    mutationFn: () => cartService.addItem(productId!, quantity),
+    mutationFn: () => cartService.addItem(productId!, quantity, selectedOptionIds),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: cartQueryKey });
       appToast.success("Đã thêm món vào giỏ hàng.");
+    },
+    onError: (err: unknown) => {
+      const msg =
+        typeof err === "object" && err !== null && "message" in err && typeof err.message === "string"
+          ? err.message
+          : "Không thể thêm món vào giỏ hàng.";
+      appToast.error(msg);
     },
   });
   useEffect(() => setSelectedImage(0), [productId]);
@@ -284,12 +342,98 @@ export default function ProductDetailPage() {
             </div>
 
             <p className="font-serif text-3xl text-[#fb6900] mt-5">
-              {formatVnd(productDetail?.data?.price ?? 0)}
+              {formatVnd(effectiveUnitPrice)}
+              {modifierPriceDelta > 0 && (
+                <span className="ml-2 font-sans text-sm font-normal text-slate-400">
+                  (Gốc {formatVnd(productDetail?.data?.price ?? 0)} + {formatVnd(modifierPriceDelta)})
+                </span>
+              )}
             </p>
 
             <p className="mt-4 text-sm leading-relaxed text-slate-600">
               {productDetail?.data?.description}
             </p>
+
+            {/* Product Modifiers / Toppings */}
+            {modifierGroups.length > 0 && (
+              <div className="mt-6 space-y-4">
+                {modifierGroups.map((group) => {
+                  const picked = selectedByGroup[group.id] ?? [];
+                  return (
+                    <div
+                      key={group.id}
+                      className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4"
+                    >
+                      <div className="mb-2.5 flex items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900">{group.name}</h3>
+                          {group.description && (
+                            <p className="text-xs text-slate-500">{group.description}</p>
+                          )}
+                        </div>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            group.isRequired
+                              ? "bg-orange-100 text-[#E8441A]"
+                              : "bg-slate-200/80 text-slate-600"
+                          }`}
+                        >
+                          {group.isRequired ? "Bắt buộc" : "Tùy chọn"}
+                          {group.selectionType === 1 ? ` · Tối đa ${group.maxSelect}` : " · Chọn 1"}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {group.options.map((opt) => {
+                          const isChecked = picked.includes(opt.id);
+                          return (
+                            <label
+                              key={opt.id}
+                              className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2 text-sm transition ${
+                                !opt.isAvailable
+                                  ? "cursor-not-allowed border-slate-100 bg-slate-100/70 text-slate-400"
+                                  : isChecked
+                                    ? "border-[#fb6900] bg-orange-50/70 text-slate-900"
+                                    : "border-slate-200 bg-white text-slate-700 hover:border-orange-200"
+                              }`}
+                            >
+                              <span className="flex items-center gap-2.5">
+                                <input
+                                  type={group.selectionType === 0 ? "radio" : "checkbox"}
+                                  name={`modifier-group-${group.id}`}
+                                  disabled={!opt.isAvailable}
+                                  checked={isChecked}
+                                  onChange={() =>
+                                    handleToggleOption(
+                                      group.id,
+                                      opt.id,
+                                      group.selectionType,
+                                      group.maxSelect,
+                                    )
+                                  }
+                                  className="h-4 w-4 accent-[#fb6900]"
+                                />
+                                <span className={!opt.isAvailable ? "line-through" : "font-medium"}>
+                                  {opt.name}
+                                </span>
+                                {!opt.isAvailable && (
+                                  <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                                    Tạm hết
+                                  </span>
+                                )}
+                              </span>
+                              <span className="text-xs font-semibold text-[#fb6900]">
+                                {opt.priceDelta > 0 ? `+${formatVnd(opt.priceDelta)}` : "Miễn phí"}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="mt-6 flex items-center gap-4">
               <div className="flex items-center border border-slate-300 rounded-xl overflow-hidden">
@@ -316,13 +460,17 @@ export default function ProductDetailPage() {
                     navigate("/login", { state: { returnTo: `/product/${productId}` } });
                     return;
                   }
+                  if (missingRequiredGroup) {
+                    appToast.warning(`Vui lòng chọn mục bắt buộc cho "${missingRequiredGroup.name}".`);
+                    return;
+                  }
                   addToCartMutation.mutate();
                 }}
                 disabled={!productDetail?.data?.isAvailable || addToCartMutation.isPending}
                 className="flex-1 h-11 rounded-xl bg-[#fb6900] text-white font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#e35f00] transition-colors disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <ShoppingCart size={17} />
-                {addToCartMutation.isPending ? "Đang thêm..." : `Thêm vào giỏ · ${formatVnd((productDetail?.data?.price ?? 0) * quantity)}`}
+                {addToCartMutation.isPending ? "Đang thêm..." : `Thêm vào giỏ · ${formatVnd(effectiveUnitPrice * quantity)}`}
               </button>
             </div>
 
@@ -334,14 +482,22 @@ export default function ProductDetailPage() {
                     navigate("/login");
                     return;
                   }
-                  navigate(`/checkout?productId=${productId}&quantity=${quantity}`);
+                  if (missingRequiredGroup) {
+                    appToast.warning(`Vui lòng chọn mục bắt buộc cho "${missingRequiredGroup.name}".`);
+                    return;
+                  }
+                  const modQuery =
+                    selectedOptionIds.length > 0
+                      ? `&modifierOptionIds=${selectedOptionIds.join(",")}`
+                      : "";
+                  navigate(`/checkout?productId=${productId}&quantity=${quantity}${modQuery}`);
                 }}
                 disabled={!productDetail?.data?.isAvailable}
                 className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#fb6900] font-semibold text-sm text-[#fb6900] transition-colors hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {!isAuthenticated
                   ? "Đăng nhập để đặt hàng"
-                  : `Tiến hành đặt hàng · ${formatVnd((productDetail?.data?.price ?? 0) * quantity)}`}
+                  : `Tiến hành đặt hàng · ${formatVnd(effectiveUnitPrice * quantity)}`}
               </button>
             </div>
           </div>

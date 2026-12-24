@@ -7,6 +7,9 @@ import type {
   AiChatSessionSummary,
   AiDraftRecalculateRequest,
   AiDraftRecalculateResponse,
+  AiEmbeddingSyncResponse,
+  AiMetricsSummary,
+  AiServiceHealth,
 } from "@/types";
 
 const AI_BASE_URL = (import.meta.env.VITE_AI_API_URL || "http://localhost:8001")
@@ -112,6 +115,37 @@ export const aiAssistantService = {
       await aiApi.post("/api/ai/events/order-confirmed", payload);
     } catch {
       // Telemetry is best-effort and must never block order confirmation
+    }
+  },
+
+  getHealth: async (): Promise<AiServiceHealth> => {
+    try {
+      const { data } = await aiApi.get<AiServiceHealth>("/health");
+      return data;
+    } catch (error) {
+      throw extractAiErrorMessage(error, "Không thể kiểm tra trạng thái dịch vụ AI.");
+    }
+  },
+
+  getMetrics: async (): Promise<AiMetricsSummary> => {
+    try {
+      const { data } = await aiApi.get<AiMetricsSummary>("/api/ai/metrics");
+      return data;
+    } catch (error) {
+      throw extractAiErrorMessage(error, "Không thể tải số liệu phân tích AI.");
+    }
+  },
+
+  syncEmbeddings: async (maxItems = 100): Promise<AiEmbeddingSyncResponse> => {
+    try {
+      const { data } = await aiApi.post<AiEmbeddingSyncResponse>(
+        "/api/ai/embeddings/sync",
+        null,
+        { params: { max_items: maxItems } },
+      );
+      return data;
+    } catch (error) {
+      throw extractAiErrorMessage(error, "Không thể đồng bộ Embeddings (pgvector).");
     }
   },
 };

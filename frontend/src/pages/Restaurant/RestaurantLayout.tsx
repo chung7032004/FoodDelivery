@@ -8,6 +8,7 @@ import {
   LogOut,
   Menu,
   PackageOpen,
+  SlidersHorizontal,
   Store,
   Ticket,
   X,
@@ -33,6 +34,7 @@ const navGroups: NavGroup[] = [
     title: 'Cửa hàng & Thực đơn',
     items: [
       { label: 'Thực đơn món ăn', to: '/restaurant/menu', icon: PackageOpen },
+      { label: 'Tùy chọn & Topping', to: '/restaurant/modifiers', icon: SlidersHorizontal },
       { label: 'Khuyến mãi quán', to: '/restaurant/vouchers', icon: Ticket },
       { label: 'Thông tin nhà hàng', to: '/restaurant/settings', icon: Store },
     ],

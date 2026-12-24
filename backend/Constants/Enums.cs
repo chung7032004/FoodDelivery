@@ -14,7 +14,8 @@ public enum PaymentMethod
     Cash = 0,
     Card = 1,
     Momo = 2,
-    VnPay = 3
+    VnPay = 3,
+    Wallet = 4
 }
 public enum PaymentStatus
 {
@@ -84,4 +85,10 @@ public enum OrderChatChannel
 {
     CustomerRestaurant = 1,
     CustomerShipper = 2
+}
+
+public enum ModifierSelectionType
+{
+    Single = 0,
+    Multiple = 1
 }

@@ -74,6 +74,52 @@ class BackendClient:
         data = self._unwrap_result_data(payload)
         return data if isinstance(data, dict) else None
 
+    async def get_wallet_balance(self, auth_header: str) -> float | None:
+        try:
+            payload = await self._get_json("/wallet", auth_header=auth_header)
+        except BackendApiError:
+            return None
+        data = self._unwrap_result_data(payload)
+        if isinstance(data, dict) and data.get("balance") is not None:
+            return float(data["balance"])
+        return None
+
+    async def get_my_order_history(
+        self,
+        auth_header: str,
+        page: int = 1,
+        page_size: int = 10,
+    ) -> list[dict[str, Any]]:
+        payload = await self._get_json(
+            "/orders/history",
+            params={"page": max(1, page), "pageSize": min(max(page_size, 1), 20)},
+            auth_header=auth_header,
+        )
+        data = self._unwrap_result_data(payload)
+        if isinstance(data, dict) and isinstance(data.get("data"), list):
+            return data["data"]
+        if isinstance(data, list):
+            return data
+        return []
+
+    async def get_order_detail(self, auth_header: str, order_id: str) -> dict[str, Any] | None:
+        try:
+            payload = await self._get_json(f"/orders/{order_id}", auth_header=auth_header)
+        except BackendApiError as exc:
+            if exc.status_code in (403, 404):
+                return None
+            raise
+        data = self._unwrap_result_data(payload)
+        return data if isinstance(data, dict) else None
+
+    async def get_order_tracking(self, auth_header: str, order_id: str) -> dict[str, Any] | None:
+        try:
+            payload = await self._get_json(f"/orders/{order_id}/tracking", auth_header=auth_header)
+        except BackendApiError:
+            return None
+        data = self._unwrap_result_data(payload)
+        return data if isinstance(data, dict) else None
+
     async def get_my_addresses(self, auth_header: str) -> list[UserAddress]:
         payload = await self._get_json("/address", auth_header=auth_header)
         data = self._unwrap_result_data(payload)

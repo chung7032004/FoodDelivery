@@ -1,3 +1,5 @@
+using FoodDelivery.DTOs.Modifier;
+
 namespace FoodDelivery.DTOs.Order;
 public class OrderDetailResponse
 {
@@ -39,6 +41,7 @@ public class OrderItemResponse
     public bool IsRemoved { get; set; }
     public bool IsReviewed { get; set; }
     public string? RemoveReason { get; set; }  
+    public List<SelectedModifierSnapshotDto> Modifiers { get; set; } = new();
 
 }
 public class OrderStatusHistoryResponse

@@ -66,7 +66,8 @@ class OrderDraft(BaseModel):
     items: list[OrderDraftItem]
     address: UserAddress
     shipping_service: Literal["Standard", "Express"] = "Standard"
-    payment_method: Literal["Cash", "VnPay"] = "Cash"
+    payment_method: Literal["Cash", "VnPay", "Wallet"] = "Cash"
+    wallet_balance: float | None = None
     voucher_code: str | None = None
     voucher_title: str | None = None
     note: str = ""
@@ -91,7 +92,7 @@ class DraftRecalculateRequest(BaseModel):
     items: list[DraftRecalculateItemInput] = Field(min_length=1)
     address_id: str | None = None
     shipping_service: Literal["Standard", "Express"] = "Standard"
-    payment_method: Literal["Cash", "VnPay"] = "Cash"
+    payment_method: Literal["Cash", "VnPay", "Wallet"] = "Cash"
     voucher_code: str | None = None
     auto_best_voucher: bool = False
     note: str = ""
