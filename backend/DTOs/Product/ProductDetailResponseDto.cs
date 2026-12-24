@@ -1,3 +1,5 @@
+using FoodDelivery.DTOs.Modifier;
+
 namespace FoodDelivery.DTOs.Product
 {
     public class ProductDetailResponseDto
@@ -26,6 +28,9 @@ namespace FoodDelivery.DTOs.Product
         // Rating tổng hợp — tính sẵn ở query, KHÔNG trả nguyên list Reviews vào đây
         public double AverageRating { get; set; }
         public int ReviewCount { get; set; }
+
+        // Nhóm tùy chọn / Topping đang kích hoạt của món
+        public List<ModifierGroupDto> ModifierGroups { get; set; } = new();
     }
 
     public class ProductImageDto

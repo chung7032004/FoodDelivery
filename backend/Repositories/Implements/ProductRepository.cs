@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using FoodDelivery.DTOs.Modifier;
 using FoodDelivery.DTOs.Product;
 using FoodDelivery.Entities;
 using FoodDelivery.Repositories.Interfaces;
@@ -114,7 +115,39 @@ namespace FoodDelivery.Repositories.Implementations
                     ReviewCount = p.Reviews.Count(r => !r.IsHidden),
                     AverageRating = p.Reviews.Any(r => !r.IsHidden)
                         ? p.Reviews.Where(r => !r.IsHidden).Average(r => r.Rating)
-                        : 0
+                        : 0,
+                    ModifierGroups = p.ProductModifierGroups
+                        .Where(pmg => pmg.ModifierGroup.IsActive)
+                        .OrderBy(pmg => pmg.DisplayOrder)
+                        .ThenBy(pmg => pmg.ModifierGroup.DisplayOrder)
+                        .Select(pmg => new ModifierGroupDto
+                        {
+                            Id = pmg.ModifierGroup.Id,
+                            RestaurantId = pmg.ModifierGroup.RestaurantId,
+                            Name = pmg.ModifierGroup.Name,
+                            Description = pmg.ModifierGroup.Description,
+                            SelectionType = pmg.ModifierGroup.SelectionType,
+                            IsRequired = pmg.ModifierGroup.IsRequired,
+                            MinSelect = pmg.ModifierGroup.MinSelect,
+                            MaxSelect = pmg.ModifierGroup.MaxSelect,
+                            DisplayOrder = pmg.ModifierGroup.DisplayOrder,
+                            IsActive = pmg.ModifierGroup.IsActive,
+                            Options = pmg.ModifierGroup.Options
+                                .OrderBy(o => o.DisplayOrder)
+                                .ThenBy(o => o.Name)
+                                .Select(o => new ModifierOptionDto
+                                {
+                                    Id = o.Id,
+                                    ModifierGroupId = o.ModifierGroupId,
+                                    Name = o.Name,
+                                    PriceDelta = o.PriceDelta,
+                                    CostDelta = null,
+                                    IsAvailable = o.IsAvailable,
+                                    DisplayOrder = o.DisplayOrder
+                                })
+                                .ToList()
+                        })
+                        .ToList()
                 })
                 .FirstOrDefaultAsync();
         }

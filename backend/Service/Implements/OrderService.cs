@@ -9,6 +9,8 @@ using FoodDelivery.Service.Implements.StateMachine;
 using FoodDelivery.Service.StateMachine;
 using FoodDelivery.Repositories;
 using FoodDelivery.Constants;
+using FoodDelivery.DTOs.Modifier;
+using FoodDelivery.Service.Interfaces.IModifiers;
 using FoodDelivery.Service.Interfaces.IShipping;
 using FoodDelivery.Service.Interfaces.IPayment;
 
@@ -33,6 +35,7 @@ public class OrderService :IOrderService
     private readonly IVoucherService? _voucherService;
     private readonly IOrderAutomationService? _orderAutomationService;
     private readonly IOrderChatService? _orderChatService;
+    private readonly IProductModifierResolver? _modifierResolver;
     private readonly IUnitOfWork _unitOfWork;
     public OrderService (
         IProductRepository productRepo,
@@ -53,7 +56,8 @@ public class OrderService :IOrderService
         IUnitOfWork unitOfWork,
         IVoucherService? voucherService = null,
         IOrderAutomationService? orderAutomationService = null,
-        IOrderChatService? orderChatService = null)
+        IOrderChatService? orderChatService = null,
+        IProductModifierResolver? modifierResolver = null)
     {
         _productRepository = productRepo;
         _orderRepository = orderRepo;
@@ -74,6 +78,7 @@ public class OrderService :IOrderService
         _voucherService = voucherService;
         _orderAutomationService = orderAutomationService;
         _orderChatService = orderChatService;
+        _modifierResolver = modifierResolver;
     }
 
     private async Task NotifyRestaurantUsersAsync(Guid restaurantId, NotificationRequest request)
@@ -301,17 +306,42 @@ public class OrderService :IOrderService
         {
             return HttpErrors.BadRequest<CreateOrderResponseDto>("RESTAURANT_CLOSE", statusRestaurant.ClosingMessage ?? "Quán tạm nghỉ. Bạn có thể quay lại vào hôm sau.");
         }
+        var resolvedUnitPrice = product.Price;
+        var resolvedUnitCost = product.CostPrice;
+        var resolvedSnapshots = new List<SelectedModifierSnapshotDto>();
+        if (_modifierResolver is not null)
+        {
+            var modResult = await _modifierResolver.ResolveAndPriceAsync(product, request.ModifierOptionIds);
+            if (!modResult.IsSuccess || modResult.Data is null)
+            {
+                return Result<CreateOrderResponseDto>.Failure(
+                    modResult.ErrorCode ?? "MODIFIER_INVALID",
+                    modResult.Message ?? "Tùy chọn món không hợp lệ.",
+                    modResult.StatusCode);
+            }
+
+            resolvedUnitPrice = modResult.Data.EffectiveUnitPrice;
+            resolvedUnitCost = modResult.Data.EffectiveUnitCost;
+            resolvedSnapshots = modResult.Data.Snapshots.ToList();
+        }
+
+        var mainImage = product.ProductImages
+            .OrderByDescending(img => img.IsMain)
+            .ThenBy(img => img.DisplayOrder)
+            .Select(img => img.ImageUrl)
+            .FirstOrDefault() ?? string.Empty;
+
         var item = new List<CreateOrderItemDto>
         {
             new CreateOrderItemDto()
             {
                 ProductId = product.Id,
-                // ProductImage = product.ImageUrl,
+                ProductImage = mainImage,
                 ProductName = product.Name,
                 Quantity  = request.Quantity,
-                UnitPrice = product.Price,
-                UnitCostSnapshot = product.CostPrice,
-
+                UnitPrice = resolvedUnitPrice,
+                UnitCostSnapshot = resolvedUnitCost,
+                Modifiers = resolvedSnapshots
             }
         };
         return await CreateOrderInternalAsync(
@@ -356,14 +386,47 @@ public class OrderService :IOrderService
             return HttpErrors.BadRequest<CreateOrderResponseDto>("RESTAURANT_NOT_CONFIGURED", "Cửa hàng chưa được cấu hình.");
         if (!restaurant.IsOpen)
             return HttpErrors.BadRequest<CreateOrderResponseDto>("RESTAURANT_CLOSE", restaurant.ClosingMessage ?? "Quán tạm nghỉ.");
-        var items = cartItems.Select(ci=> new CreateOrderItemDto
+        var items = new List<CreateOrderItemDto>();
+        foreach (var ci in cartItems)
         {
+            var unitPrice = ci.Product.Price;
+            var unitCost = ci.Product.CostPrice;
+            var snapshots = new List<SelectedModifierSnapshotDto>();
+            var optionIds = ci.Modifiers.Select(m => m.ModifierOptionId).ToList();
+
+            if (_modifierResolver is not null)
+            {
+                var modResult = await _modifierResolver.ResolveAndPriceAsync(ci.Product, optionIds);
+                if (!modResult.IsSuccess || modResult.Data is null)
+                {
+                    return Result<CreateOrderResponseDto>.Failure(
+                        modResult.ErrorCode ?? "MODIFIER_INVALID",
+                        modResult.Message ?? "Tùy chọn món trong giỏ hàng không còn hợp lệ.",
+                        modResult.StatusCode);
+                }
+
+                unitPrice = modResult.Data.EffectiveUnitPrice;
+                unitCost = modResult.Data.EffectiveUnitCost;
+                snapshots = modResult.Data.Snapshots.ToList();
+            }
+
+            var mainImage = ci.Product.ProductImages
+                .OrderByDescending(img => img.IsMain)
+                .ThenBy(img => img.DisplayOrder)
+                .Select(img => img.ImageUrl)
+                .FirstOrDefault() ?? string.Empty;
+
+            items.Add(new CreateOrderItemDto
+            {
                 ProductId = ci.Product.Id,
                 ProductName = ci.Product.Name,
-                Quantity  = ci.Quantity,
-                UnitPrice = ci.Product.Price,
-                UnitCostSnapshot = ci.Product.CostPrice,
-        }).ToList();
+                ProductImage = mainImage,
+                Quantity = ci.Quantity,
+                UnitPrice = unitPrice,
+                UnitCostSnapshot = unitCost,
+                Modifiers = snapshots
+            });
+        }
         var result = await CreateOrderInternalAsync(
             customerId,
             request.AddressId,
@@ -419,23 +482,19 @@ public class OrderService :IOrderService
                 "Không có quyền sử dụng địa chỉ này.");
         }
 
-        var mergedItems = request.Items
-            .GroupBy(i => i.ProductId)
-            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(x => x.Quantity) })
-            .ToList();
-
-        var products = await _productRepository.GetByIdsAsync(mergedItems.Select(i => i.ProductId));
+        var requestedProductIds = request.Items.Select(i => i.ProductId).Distinct().ToList();
+        var products = await _productRepository.GetByIdsAsync(requestedProductIds);
         var productMap = products.ToDictionary(p => p.Id);
 
-        if (productMap.Count != mergedItems.Count)
+        if (productMap.Count != requestedProductIds.Count)
         {
             return HttpErrors.NotFound<CreateOrderResponseDto>(
                 "PRODUCT_NOT_FOUND",
                 "Một hoặc nhiều sản phẩm trong đơn không tồn tại.");
         }
 
-        var unavailableProduct = mergedItems
-            .Select(i => productMap[i.ProductId])
+        var unavailableProduct = requestedProductIds
+            .Select(id => productMap[id])
             .FirstOrDefault(p => !p.IsAvailable);
         if (unavailableProduct != null)
         {
@@ -475,25 +534,63 @@ public class OrderService :IOrderService
                 restaurant.ClosingMessage ?? "Quán tạm nghỉ.");
         }
 
-        var items = mergedItems.Select(entry =>
+        // Resolve modifiers & merge lines with identical (ProductId, ModifierSignature)
+        var mergedLines = new Dictionary<(Guid ProductId, string Signature), CreateOrderItemDto>();
+        var orderedKeys = new List<(Guid ProductId, string Signature)>();
+
+        foreach (var entry in request.Items)
         {
             var product = productMap[entry.ProductId];
-            var mainImage = product.ProductImages
-                .OrderByDescending(img => img.IsMain)
-                .ThenBy(img => img.DisplayOrder)
-                .Select(img => img.ImageUrl)
-                .FirstOrDefault() ?? string.Empty;
+            var unitPrice = product.Price;
+            var unitCost = product.CostPrice;
+            var signature = string.Empty;
+            var snapshots = new List<SelectedModifierSnapshotDto>();
 
-            return new CreateOrderItemDto
+            if (_modifierResolver is not null)
             {
-                ProductId = product.Id,
-                ProductName = product.Name,
-                ProductImage = mainImage,
-                Quantity = entry.Quantity,
-                UnitPrice = product.Price,
-                UnitCostSnapshot = product.CostPrice
-            };
-        }).ToList();
+                var modResult = await _modifierResolver.ResolveAndPriceAsync(product, entry.ModifierOptionIds);
+                if (!modResult.IsSuccess || modResult.Data is null)
+                {
+                    return Result<CreateOrderResponseDto>.Failure(
+                        modResult.ErrorCode ?? "MODIFIER_INVALID",
+                        modResult.Message ?? "Tùy chọn món không hợp lệ.",
+                        modResult.StatusCode);
+                }
+
+                unitPrice = modResult.Data.EffectiveUnitPrice;
+                unitCost = modResult.Data.EffectiveUnitCost;
+                signature = modResult.Data.ModifierSignature;
+                snapshots = modResult.Data.Snapshots.ToList();
+            }
+
+            var key = (product.Id, signature);
+            if (mergedLines.TryGetValue(key, out var existing))
+            {
+                existing.Quantity += entry.Quantity;
+            }
+            else
+            {
+                var mainImage = product.ProductImages
+                    .OrderByDescending(img => img.IsMain)
+                    .ThenBy(img => img.DisplayOrder)
+                    .Select(img => img.ImageUrl)
+                    .FirstOrDefault() ?? string.Empty;
+
+                mergedLines[key] = new CreateOrderItemDto
+                {
+                    ProductId = product.Id,
+                    ProductName = product.Name,
+                    ProductImage = mainImage,
+                    Quantity = entry.Quantity,
+                    UnitPrice = unitPrice,
+                    UnitCostSnapshot = unitCost,
+                    Modifiers = snapshots
+                };
+                orderedKeys.Add(key);
+            }
+        }
+
+        var items = orderedKeys.Select(k => mergedLines[k]).ToList();
 
         return await CreateOrderInternalAsync(
             customerId,
@@ -600,7 +697,7 @@ public class OrderService :IOrderService
         };
         foreach(var item in items)
         {
-            order.OrderItems.Add(new OrderItem
+            var orderItem = new OrderItem
             {
                 ProductId = item.ProductId,
                 Quantity = item.Quantity,
@@ -608,7 +705,22 @@ public class OrderService :IOrderService
                 UnitCostSnapshot = item.UnitCostSnapshot,
                 ProductImage = item.ProductImage,
                 ProductName = item.ProductName,
-            });
+            };
+
+            foreach (var mod in item.Modifiers)
+            {
+                orderItem.Modifiers.Add(new OrderItemModifier
+                {
+                    OrderItemId = orderItem.Id,
+                    ModifierOptionId = mod.ModifierOptionId,
+                    GroupNameSnapshot = mod.GroupName,
+                    OptionNameSnapshot = mod.OptionName,
+                    PriceDeltaSnapshot = mod.PriceDelta,
+                    CostDeltaSnapshot = mod.CostDelta
+                });
+            }
+
+            order.OrderItems.Add(orderItem);
         }
         order.OrderDetail = new OrderDetail
         {
@@ -827,6 +939,16 @@ public class OrderService :IOrderService
                 IsRemoved = item.IsRemoved,
                 IsReviewed = item.Review != null,
                 RemoveReason = item.RemoveReason ?? string.Empty,
+                Modifiers = item.Modifiers
+                    .Select(m => new SelectedModifierSnapshotDto
+                    {
+                        ModifierOptionId = m.ModifierOptionId,
+                        GroupName = m.GroupNameSnapshot,
+                        OptionName = m.OptionNameSnapshot,
+                        PriceDelta = m.PriceDeltaSnapshot,
+                        CostDelta = null
+                    })
+                    .ToList()
             });
         }
         foreach(var history in order.OrderStatusHistories.OrderBy(history => history.ChangedAt))

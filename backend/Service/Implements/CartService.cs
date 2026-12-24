@@ -1,8 +1,10 @@
 using FoodDelivery.Common;
 using FoodDelivery.DTOs.Cart;
+using FoodDelivery.DTOs.Modifier;
 using FoodDelivery.Entities;
 using FoodDelivery.Repositories.Interfaces;
 using FoodDelivery.Service.Interfaces;
+using FoodDelivery.Service.Interfaces.IModifiers;
 
 namespace FoodDelivery.Service.Implementations;
 public class CartService : ICartService
@@ -11,13 +13,20 @@ public class CartService : ICartService
     private readonly ICartItemRepository _cartItemRepository;
     private readonly IProductRepository _productRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IProductModifierResolver? _modifierResolver;
 
-    public CartService (ICartRepository cartRepository, ICartItemRepository cartItemRepository ,IProductRepository productRepository, IUnitOfWork unitOfWork)
+    public CartService (
+        ICartRepository cartRepository,
+        ICartItemRepository cartItemRepository,
+        IProductRepository productRepository,
+        IUnitOfWork unitOfWork,
+        IProductModifierResolver? modifierResolver = null)
     {
         _cartRepository = cartRepository;
         _cartItemRepository = cartItemRepository;
         _unitOfWork = unitOfWork;
         _productRepository = productRepository;
+        _modifierResolver = modifierResolver;
     } 
     public async Task<Result<PagedResponse<CartItemDto>>> GetCartAsync (Guid customerId, int page, int pageSize)
     {
@@ -28,21 +37,42 @@ public class CartService : ICartService
         {
             return HttpErrors.NotFound<PagedResponse<CartItemDto>>("CART_NOT_FOUND","Không tìm thấy giỏ hàng");
         }
-        var items = cart.CartItems.Select(ci => new CartItemDto
+        var items = cart.CartItems.Select(ci =>
         {
-            Id = ci.Id,
-            ProductId = ci.Product.Id,
-            ProductName = ci.Product.Name,
+            var modifiers = ci.Modifiers
+                .Where(m => m.ModifierOption != null)
+                .OrderBy(m => m.ModifierOption.ModifierGroup?.DisplayOrder ?? 0)
+                .ThenBy(m => m.ModifierOption.DisplayOrder)
+                .Select(m => new SelectedModifierSnapshotDto
+                {
+                    ModifierOptionId = m.ModifierOptionId,
+                    GroupName = m.ModifierOption.ModifierGroup?.Name ?? string.Empty,
+                    OptionName = m.ModifierOption.Name,
+                    PriceDelta = m.ModifierOption.PriceDelta,
+                    CostDelta = null
+                })
+                .ToList();
+            var modifierDelta = modifiers.Sum(m => m.PriceDelta);
 
-            CategoryId = ci.Product.Category.Id,
-            CategoryName = ci.Product.Category.Name,
+            return new CartItemDto
+            {
+                Id = ci.Id,
+                ProductId = ci.Product.Id,
+                ProductName = ci.Product.Name,
 
-            Quantity = ci.Quantity,
-            Price = ci.Product.Price,
-            ImageUrl = ci.Product.ProductImages.FirstOrDefault(pi => pi.IsMain)?.ImageUrl ?? string.Empty,
-            RestaurantId = ci.RestaurantId,
-            AddedAt = ci.AddedAt,
-            UpdatedAt = ci.UpdatedAt
+                CategoryId = ci.Product.Category.Id,
+                CategoryName = ci.Product.Category.Name,
+
+                Quantity = ci.Quantity,
+                BasePrice = ci.Product.Price,
+                Price = ci.Product.Price + modifierDelta,
+                ModifierSignature = ci.ModifierSignature,
+                Modifiers = modifiers,
+                ImageUrl = ci.Product.ProductImages.FirstOrDefault(pi => pi.IsMain)?.ImageUrl ?? string.Empty,
+                RestaurantId = ci.RestaurantId,
+                AddedAt = ci.AddedAt,
+                UpdatedAt = ci.UpdatedAt
+            };
         }).ToList();
         var totalItems = await _cartItemRepository.CountByCustomerIdAsync(customerId);
         var responseMeta = new PaginationMeta(
@@ -75,6 +105,23 @@ public class CartService : ICartService
             return HttpErrors.BadRequest("PRODUCT_UNAVAILABLE", "Món ăn hiện không khả dụng");
         }
 
+        string modifierSignature = string.Empty;
+        IReadOnlyList<ModifierOption> selectedOptions = Array.Empty<ModifierOption>();
+        if (_modifierResolver is not null)
+        {
+            var resolved = await _modifierResolver.ResolveAndPriceAsync(product, cartItemRequest.ModifierOptionIds);
+            if (!resolved.IsSuccess || resolved.Data is null)
+            {
+                return Result.Failure(
+                    resolved.ErrorCode ?? "MODIFIER_INVALID",
+                    resolved.Message ?? "Tùy chọn món không hợp lệ.",
+                    resolved.StatusCode);
+            }
+
+            modifierSignature = resolved.Data.ModifierSignature;
+            selectedOptions = resolved.Data.SelectedOptions;
+        }
+
         var cart = await _cartRepository.GetByCustomerIdAsync(customerId);
         if(cart == null)
         {
@@ -85,10 +132,13 @@ public class CartService : ICartService
             };
             await _cartRepository.AddAsync(cart);
         }
-        var cartItem = await _cartItemRepository.GetByCartIdAndProductIdAsync(cart.Id, cartItemRequest.ProductId);
+        var cartItem = await _cartItemRepository.GetByCartProductAndSignatureAsync(
+            cart.Id,
+            cartItemRequest.ProductId,
+            modifierSignature);
         if(cartItem != null)
         {
-            cartItem.Quantity +=cartItemRequest.Quantity;
+            cartItem.Quantity += cartItemRequest.Quantity;
             cartItem.UpdatedAt = DateTime.UtcNow;
             await _cartItemRepository.UpdateAsync(cartItem);
         }
@@ -97,11 +147,21 @@ public class CartService : ICartService
             cartItem = new CartItem
             {
                 AddedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow,
                 CartId = cart.Id,
                 ProductId = cartItemRequest.ProductId,
                 Quantity = cartItemRequest.Quantity,
                 RestaurantId = product.RestaurantId,
+                ModifierSignature = modifierSignature
             };
+            foreach (var option in selectedOptions)
+            {
+                cartItem.Modifiers.Add(new CartItemModifier
+                {
+                    CartItemId = cartItem.Id,
+                    ModifierOptionId = option.Id
+                });
+            }
             await _cartItemRepository.AddAsync(cartItem);
         }
         
@@ -121,7 +181,14 @@ public class CartService : ICartService
             return HttpErrors.NotFound("CART_NOT_FOUND","Không tìm thấy giỏ hàng");
         }
 
-        var product = await _productRepository.GetByIdAsync(productId);
+        var cartItem = await _cartItemRepository.GetByIdAndCustomerIdAsync(productId, customerId)
+            ?? await _cartItemRepository.GetByCartIdAndProductIdAsync(cart.Id, productId);
+        if(cartItem == null)
+        {
+            return HttpErrors.NotFound("CART_ITEM_NOT_FOUND","Món ăn không tồn tại trong giỏ hàng");
+        }
+
+        var product = await _productRepository.GetByIdAsync(cartItem.ProductId);
         if (product == null)
         {
             return HttpErrors.NotFound("PRODUCT_NOT_FOUND", "Sản phẩm không tồn tại");
@@ -129,12 +196,6 @@ public class CartService : ICartService
         if (!product.IsAvailable)
         {
             return HttpErrors.BadRequest("PRODUCT_UNAVAILABLE", "Món ăn hiện không khả dụng");
-        }   
-
-        var cartItem = await _cartItemRepository.GetByCartIdAndProductIdAsync(cart.Id,productId);
-        if(cartItem == null)
-        {
-            return HttpErrors.NotFound("CART_ITEM_NOT_FOUND","Món ăn không tồn tại trong giỏ hàng");
         }
         
         cartItem.Quantity = quantity;
@@ -151,7 +212,8 @@ public class CartService : ICartService
             return HttpErrors.NotFound("CART_NOT_FOUND","Không tìm thấy giỏ hàng");
         }
 
-        var cartItem = await _cartItemRepository.GetByCartIdAndProductIdAsync(cart.Id,productId);
+        var cartItem = await _cartItemRepository.GetByIdAndCustomerIdAsync(productId, customerId)
+            ?? await _cartItemRepository.GetByCartIdAndProductIdAsync(cart.Id, productId);
         if(cartItem == null)
         {
             return HttpErrors.NotFound("CART_ITEM_NOT_FOUND","Món ăn không tồn tại trong giỏ hàng");
