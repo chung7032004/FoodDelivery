@@ -14,5 +14,6 @@ namespace FoodDelivery.Entities
         public bool IsRemoved { get; set; } = false;        //món bị bỏ
         public string? RemoveReason { get; set; }  //"Out of stock"
         public Review? Review { get; set; }
+        public virtual ICollection<OrderItemModifier> Modifiers { get; set; } = new List<OrderItemModifier>();
     }
 }

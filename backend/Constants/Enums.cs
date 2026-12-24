@@ -86,3 +86,9 @@ public enum OrderChatChannel
     CustomerRestaurant = 1,
     CustomerShipper = 2
 }
+
+public enum ModifierSelectionType
+{
+    Single = 0,
+    Multiple = 1
+}

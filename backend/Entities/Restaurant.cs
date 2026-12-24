@@ -28,4 +28,5 @@ public class Restaurant
     public virtual ICollection<Staff> Staff { get; set; } = new List<Staff>();
     public virtual ICollection<Order> Orders { get; set; } = new List<Order>();
     public virtual ICollection<Review> Reviews { get; set; } = new List<Review>();
+    public virtual ICollection<ModifierGroup> ModifierGroups { get; set; } = new List<ModifierGroup>();
 }

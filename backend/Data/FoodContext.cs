@@ -39,6 +39,11 @@ public class FoodContext : DbContext
     public DbSet<VoucherUsage> VoucherUsages { get; set; }
     public DbSet<OrderDispatchRejection> OrderDispatchRejections { get; set; }
     public DbSet<OrderChatMessage> OrderChatMessages { get; set; }
+    public DbSet<ModifierGroup> ModifierGroups { get; set; }
+    public DbSet<ModifierOption> ModifierOptions { get; set; }
+    public DbSet<ProductModifierGroup> ProductModifierGroups { get; set; }
+    public DbSet<CartItemModifier> CartItemModifiers { get; set; }
+    public DbSet<OrderItemModifier> OrderItemModifiers { get; set; }
     public override async Task<int> SaveChangesAsync(
         CancellationToken cancellationToken = default)
     {
@@ -174,17 +179,83 @@ public class FoodContext : DbContext
             .WithMany(u=>u.Addresses)
             .HasForeignKey(a=>a.UserId);
 
-        modelBuilder.Entity<CartItem>()
-            .HasIndex(ci=>new {ci.CartId,ci.ProductId})
-            .IsUnique(); // 1 loại product không đc xuất hiện trong 1 cart
-        modelBuilder.Entity<CartItem>()
-            .HasOne(ci=>ci.Cart)
-            .WithMany(c=>c.CartItems)
-            .HasForeignKey(ci=>ci.CartId);
-        modelBuilder.Entity<CartItem>()
-            .HasOne(ci=>ci.Product)
-            .WithMany(p=>p.CartItems)
-            .HasForeignKey(ci=>ci.ProductId);
+        modelBuilder.Entity<CartItem>(entity =>
+        {
+            entity.Property(ci => ci.ModifierSignature)
+                .HasMaxLength(1000)
+                .HasDefaultValue(string.Empty);
+            entity.HasIndex(ci => new { ci.CartId, ci.ProductId, ci.ModifierSignature })
+                .IsUnique(); // cùng 1 sản phẩm nhưng khác topping/size sẽ là các dòng riêng trong giỏ
+            entity.HasOne(ci => ci.Cart)
+                .WithMany(c => c.CartItems)
+                .HasForeignKey(ci => ci.CartId);
+            entity.HasOne(ci => ci.Product)
+                .WithMany(p => p.CartItems)
+                .HasForeignKey(ci => ci.ProductId);
+        });
+
+        modelBuilder.Entity<ModifierGroup>(entity =>
+        {
+            entity.Property(g => g.Name).HasMaxLength(120);
+            entity.Property(g => g.Description).HasMaxLength(300);
+            entity.Property(g => g.SelectionType).HasConversion<int>();
+            entity.HasOne(g => g.Restaurant)
+                .WithMany(r => r.ModifierGroups)
+                .HasForeignKey(g => g.RestaurantId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(g => new { g.RestaurantId, g.DisplayOrder });
+        });
+
+        modelBuilder.Entity<ModifierOption>(entity =>
+        {
+            entity.Property(o => o.Name).HasMaxLength(120);
+            entity.Property(o => o.PriceDelta).HasPrecision(18, 2);
+            entity.Property(o => o.CostDelta).HasPrecision(18, 2);
+            entity.HasOne(o => o.ModifierGroup)
+                .WithMany(g => g.Options)
+                .HasForeignKey(o => o.ModifierGroupId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(o => new { o.ModifierGroupId, o.DisplayOrder });
+        });
+
+        modelBuilder.Entity<ProductModifierGroup>(entity =>
+        {
+            entity.HasKey(pmg => new { pmg.ProductId, pmg.ModifierGroupId });
+            entity.HasOne(pmg => pmg.Product)
+                .WithMany(p => p.ProductModifierGroups)
+                .HasForeignKey(pmg => pmg.ProductId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(pmg => pmg.ModifierGroup)
+                .WithMany(g => g.ProductModifierGroups)
+                .HasForeignKey(pmg => pmg.ModifierGroupId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CartItemModifier>(entity =>
+        {
+            entity.HasOne(cm => cm.CartItem)
+                .WithMany(ci => ci.Modifiers)
+                .HasForeignKey(cm => cm.CartItemId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(cm => cm.ModifierOption)
+                .WithMany()
+                .HasForeignKey(cm => cm.ModifierOptionId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(cm => new { cm.CartItemId, cm.ModifierOptionId }).IsUnique();
+        });
+
+        modelBuilder.Entity<OrderItemModifier>(entity =>
+        {
+            entity.Property(om => om.GroupNameSnapshot).HasMaxLength(120);
+            entity.Property(om => om.OptionNameSnapshot).HasMaxLength(120);
+            entity.Property(om => om.PriceDeltaSnapshot).HasPrecision(18, 2);
+            entity.Property(om => om.CostDeltaSnapshot).HasPrecision(18, 2);
+            entity.HasOne(om => om.OrderItem)
+                .WithMany(oi => oi.Modifiers)
+                .HasForeignKey(om => om.OrderItemId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(om => om.OrderItemId);
+        });
 
         modelBuilder.Entity<Product>()
             .HasOne(p=>p.Category)

@@ -14,5 +14,7 @@ namespace FoodDelivery.Entities
         public DateTime UpdatedAt {get; set;}
         public Guid RestaurantId { get; set; }
         public virtual Restaurant Restaurant { get; set; } = null!;
+        public string ModifierSignature { get; set; } = string.Empty;
+        public virtual ICollection<CartItemModifier> Modifiers { get; set; } = new List<CartItemModifier>();
     }
 }

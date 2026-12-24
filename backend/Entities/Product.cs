@@ -19,5 +19,6 @@ namespace FoodDelivery.Entities
         public virtual ICollection<CartItem> CartItems { get; set; } = new List<CartItem>();    
         public ICollection<Review> Reviews { get; set; } = new List<Review>();
         public ICollection<ProductImage> ProductImages { get; set; } = new List<ProductImage>();
+        public virtual ICollection<ProductModifierGroup> ProductModifierGroups { get; set; } = new List<ProductModifierGroup>();
     }
 }
