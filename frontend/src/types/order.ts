@@ -1,3 +1,5 @@
+import type { SelectedModifierSnapshot } from "./modifier";
+
 export type ShippingService = "Standard" | "Express";
 export type PaymentMethod = 0 | 1 | 2 | 3 | 4; // 0: Cash, 1: Card, 2: Momo, 3: VnPay, 4: Wallet
 export type OrderStatus = 'pending' | 'preparing' | 'delivering' | 'completed' | 'cancelled';
@@ -14,6 +16,7 @@ export interface CheckoutRequest {
 export interface BuyNowRequest {
   productId: string;
   quantity: number;
+  modifierOptionIds?: string[];
   addressId: string;
   shippingService: ShippingService;
   paymentMethod: PaymentMethod;
@@ -24,6 +27,7 @@ export interface BuyNowRequest {
 export interface DirectOrderItemRequest {
   productId: string;
   quantity: number;
+  modifierOptionIds?: string[];
 }
 
 export interface DirectOrderRequest {
@@ -77,6 +81,7 @@ export interface OrderItemDetail {
   isRemoved: boolean;
   isReviewed: boolean;
   removeReason: string | null;
+  modifiers?: SelectedModifierSnapshot[];
 }
 
 export interface OrderStatusHistory {

@@ -44,6 +44,7 @@ export function CheckoutPage() {
   const productId = searchParams.get("productId");
   const quantity = Math.max(1, Math.floor(Number(searchParams.get("quantity")) || 1));
   const requestedCartItemIds = searchParams.get("cartItemIds")?.split(",").filter(Boolean);
+  const requestedModifierOptionIds = searchParams.get("modifierOptionIds")?.split(",").filter(Boolean) ?? [];
   const [addressId, setAddressId] = useState("");
   const [shippingService, setShippingService] = useState<ShippingService>("Standard");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(0);
@@ -89,8 +90,14 @@ export function CheckoutPage() {
   const hasMixedRestaurants = restaurantIds.size > 1;
   const restaurantId =
     product?.restaurantId ?? (restaurantIds.size === 1 ? selectedItems[0]?.restaurantId : undefined);
+  const buyNowSelectedModifiers = (product?.modifierGroups ?? [])
+    .flatMap((g) => g.options.map((o) => ({ groupName: g.name, option: o })))
+    .filter((entry) => requestedModifierOptionIds.includes(entry.option.id));
+  const buyNowUnitPrice = product
+    ? product.price + buyNowSelectedModifiers.reduce((sum, entry) => sum + entry.option.priceDelta, 0)
+    : 0;
   const subtotal = product
-    ? product.price * quantity
+    ? buyNowUnitPrice * quantity
     : selectedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   const shippingFeeQuery = useQuery({
@@ -189,6 +196,8 @@ export function CheckoutPage() {
         return orderService.buyNow({
           productId,
           quantity,
+          modifierOptionIds:
+            requestedModifierOptionIds.length > 0 ? requestedModifierOptionIds : undefined,
           addressId: selectedAddress.id,
           shippingService,
           paymentMethod,
@@ -647,9 +656,14 @@ export function CheckoutPage() {
                     />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{product.name}</p>
+                      {buyNowSelectedModifiers.length > 0 && (
+                        <p className="mt-0.5 text-[11px] text-orange-700">
+                          {buyNowSelectedModifiers.map((m) => m.option.name).join(" • ")}
+                        </p>
+                      )}
                       <p className="mt-1 text-xs text-slate-500">Số lượng: {quantity}</p>
                     </div>
-                    <span className="text-sm font-semibold">{formatVnd(product.price * quantity)}</span>
+                    <span className="text-sm font-semibold">{formatVnd(buyNowUnitPrice * quantity)}</span>
                   </div>
                 ) : (
                   selectedItems.map((item) => (
@@ -661,6 +675,11 @@ export function CheckoutPage() {
                       />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{item.productName}</p>
+                        {item.modifiers && item.modifiers.length > 0 && (
+                          <p className="mt-0.5 text-[11px] text-orange-700">
+                            {item.modifiers.map((m) => m.optionName).join(" • ")}
+                          </p>
+                        )}
                         <p className="mt-1 text-xs text-slate-500">Số lượng: {item.quantity}</p>
                       </div>
                       <span className="text-sm font-semibold">

@@ -27,6 +27,7 @@ import VoucherManagementPage from '@/pages/Admin/VoucherManagementPage';
 import RestaurantDashboardPage from '@/pages/Restaurant/RestaurantDashboardPage';
 import RestaurantManagementPage from '@/pages/Restaurant/RestaurantManagementPage';
 import RestaurantOrdersPage from '@/pages/Restaurant/RestaurantOrdersPage';
+import RestaurantModifiersPage from '@/pages/Restaurant/RestaurantModifiersPage';
 import RestaurantApplyPage from '@/pages/Restaurant/RestaurantApplyPage';
 import AdminRestaurantsPage from '@/pages/Admin/AdminRestaurantsPage';
 import AdminRoleAppealsPage from '@/pages/Admin/AdminRoleAppealsPage';
@@ -97,6 +98,7 @@ export function AppRoutes() {
       <Route path="/restaurant/orders" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><RestaurantOrdersPage /></RestaurantApprovalRoute></ProtectedRoute>} />
       <Route path="/restaurant/profile" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><RestaurantManagementPage /></RestaurantApprovalRoute></ProtectedRoute>} />
       <Route path="/restaurant/menu" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><AdminProductsPage workspace="restaurant" /></RestaurantApprovalRoute></ProtectedRoute>} />
+      <Route path="/restaurant/modifiers" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><RestaurantModifiersPage /></RestaurantApprovalRoute></ProtectedRoute>} />
       <Route path="/restaurant/vouchers" element={<ProtectedRoute requiredRoles={['RestaurantOwner', 'RestaurantStaff']}><RestaurantApprovalRoute><VoucherManagementPage workspace="restaurant" /></RestaurantApprovalRoute></ProtectedRoute>} />
       <Route path="/shipper" element={<ProtectedRoute requiredRoles={['Shipper']}><ShipperHomePage /></ProtectedRoute>} />
       <Route path="/shipper/apply" element={<ProtectedRoute><ShipperApplyPage /></ProtectedRoute>} />

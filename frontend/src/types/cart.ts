@@ -1,4 +1,5 @@
 import type { PagedResponse } from "./common";
+import type { SelectedModifierSnapshot } from "./modifier";
 
 export interface CartItemDto {
   id: string;
@@ -8,7 +9,10 @@ export interface CartItemDto {
   categoryName: string;
   restaurantId: string;
   productName: string;
+  basePrice?: number;
   price: number;
+  modifierSignature?: string;
+  modifiers?: SelectedModifierSnapshot[];
   imageUrl: string | null;
   addedAt: string;
   updatedAt: string;
