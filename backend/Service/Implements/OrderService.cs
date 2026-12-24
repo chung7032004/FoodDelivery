@@ -629,7 +629,11 @@ public class OrderService :IOrderService
 
         });
 
-        await using var transaction = !string.IsNullOrWhiteSpace(voucherCode)
+        var gateway = _paymentGatewayResolver.GetGateway(paymentMethod);
+        var requiresTransaction = !string.IsNullOrWhiteSpace(voucherCode)
+            || gateway.RequiresTransaction;
+
+        await using var transaction = requiresTransaction
             ? await _unitOfWork.BeginTransactionIfNotExistsAsync()
             : null;
 
@@ -666,14 +670,34 @@ public class OrderService :IOrderService
                 (order.Subtotal - order.FoodDiscountAmount) + (order.ShippingFee - order.ShippingDiscountAmount));
         }
 
-        string? paymentUrl = null;
-        var gateway = _paymentGatewayResolver.GetGateway(paymentMethod);
-        if(_httpContextAccessor.HttpContext != null)
+        if (gateway.RequiresTransaction)
         {
-            paymentUrl = await gateway.CreatePaymentUrlAsync(order, _httpContextAccessor.HttpContext);
+            // Persist order inside the uncommitted transaction first so synchronous payment strategies
+            // (e.g. internal Wallet) can reference OrderId via FK and roll back atomically on failure.
+            await _orderRepository.AddAsync(order);
+            await _unitOfWork.SaveChangesAsync();
         }
-        await _orderRepository.AddAsync(order);
+
+        var paymentResult = await gateway.ExecuteAsync(order, _httpContextAccessor.HttpContext);
+        if (!paymentResult.IsSuccess || paymentResult.Data is null)
+        {
+            if (transaction is not null) await transaction.RollbackAsync();
+            return Result<CreateOrderResponseDto>.Failure(
+                paymentResult.ErrorCode ?? "PAYMENT_FAILED",
+                paymentResult.Message ?? "Thanh toán thất bại.",
+                paymentResult.StatusCode);
+        }
+
+        order.OrderDetail.PaymentStatus = paymentResult.Data.PaymentStatus;
+        var paymentUrl = paymentResult.Data.PaymentUrl;
+
+        if (!gateway.RequiresTransaction)
+        {
+            await _orderRepository.AddAsync(order);
+        }
+
         await _unitOfWork.SaveChangesAsync();
+
         if (transaction is not null)
             await transaction.CommitAsync();
 

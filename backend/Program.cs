@@ -202,6 +202,7 @@ builder.Services.Configure<VnpayOptions>(
 builder.Services.AddScoped<IVnPayService, VnPayService>();
 builder.Services.AddScoped<IPaymentGateway, CashPaymentGateway>();
 builder.Services.AddScoped<IPaymentGateway, VnPayPaymentGateway>();
+builder.Services.AddScoped<IPaymentGateway, WalletPaymentGateway>();
 builder.Services.AddScoped<IPaymentGatewayResolver, PaymentGatewayResolver>();
 
 builder.Services.AddMemoryCache();
