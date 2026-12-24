@@ -1,5 +1,5 @@
 export type ShippingService = "Standard" | "Express";
-export type PaymentMethod = 0 | 1 | 2 | 3; // 0: Cash, 1: Card, 2: Momo, 3: VnPay
+export type PaymentMethod = 0 | 1 | 2 | 3 | 4; // 0: Cash, 1: Card, 2: Momo, 3: VnPay, 4: Wallet
 export type OrderStatus = 'pending' | 'preparing' | 'delivering' | 'completed' | 'cancelled';
 
 export interface CheckoutRequest {

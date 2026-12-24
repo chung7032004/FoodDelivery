@@ -28,8 +28,9 @@ const HIDDEN_ROUTE_PREFIXES = [
 
 const STARTER_PROMPTS = [
   "Trưa nay ăn gì ngon dưới 60k?",
+  "Đặt lại đơn gần nhất giúp mình",
+  "Đơn của mình tới đâu rồi?",
   "Gợi ý quán gần tôi đang có mã giảm giá",
-  "Đặt giúp mình 1 phần cơm sườn giao nhanh",
 ];
 
 export function AiOrderChatWidget() {

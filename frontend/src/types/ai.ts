@@ -1,5 +1,5 @@
 export type AiShippingService = "Standard" | "Express";
-export type AiPaymentMethod = "Cash" | "VnPay";
+export type AiPaymentMethod = "Cash" | "VnPay" | "Wallet";
 
 export interface AiSuggestedProduct {
   id: string;
@@ -63,6 +63,7 @@ export interface AiOrderDraft {
   address: AiUserAddress;
   shipping_service: AiShippingService;
   payment_method: AiPaymentMethod;
+  wallet_balance?: number | null;
   voucher_code: string | null;
   voucher_title: string | null;
   note: string;
@@ -137,4 +138,40 @@ export interface AiDraftRecalculateRequest {
 export interface AiDraftRecalculateResponse {
   order_draft: AiOrderDraft;
   warnings: string[];
+}
+
+export interface AiProviderHealth {
+  name: string;
+  kind: string;
+  model: string;
+  priority: number;
+  in_cooldown: boolean;
+}
+
+export interface AiServiceHealth {
+  status: string;
+  service: string;
+  storage: string;
+  pgvector_enabled: boolean;
+  semantic_search_enabled: boolean;
+  providers: AiProviderHealth[];
+}
+
+export interface AiMetricsSummary {
+  total_chat_turns: number;
+  total_drafts_created: number;
+  total_drafts_recalculated: number;
+  total_orders_confirmed: number;
+  draft_to_order_conversion_rate: number;
+  total_confirmed_gmv: number;
+  avg_chat_latency_ms: number;
+  provider_usage: Record<string, number>;
+}
+
+export interface AiEmbeddingSyncResponse {
+  status: string;
+  pgvector_enabled: boolean;
+  checked: number;
+  embedded: number;
+  skipped_cached: number;
 }

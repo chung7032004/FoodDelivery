@@ -21,6 +21,7 @@ import AdminReviewsPage from '@/pages/Admin/AdminReviewsPage';
 import AdminShippersPage from '@/pages/Admin/AdminShippersPage';
 import AdminCategoriesPage from '@/pages/Admin/AdminCategoriesPage';
 import AdminDashboardPage from '@/pages/Admin/AdminDashboardPage';
+import AdminAiAnalyticsPage from '@/pages/Admin/AdminAiAnalyticsPage';
 import AdminProductsPage from '@/pages/Admin/AdminProductsPage';
 import VoucherManagementPage from '@/pages/Admin/VoucherManagementPage';
 import RestaurantDashboardPage from '@/pages/Restaurant/RestaurantDashboardPage';
@@ -70,6 +71,14 @@ export function AppRoutes() {
         element={
           <ProtectedRoute requiredRoles={['Admin']}>
             <AdminDashboardPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/ai-analytics"
+        element={
+          <ProtectedRoute requiredRoles={['Admin']}>
+            <AdminAiAnalyticsPage />
           </ProtectedRoute>
         }
       />

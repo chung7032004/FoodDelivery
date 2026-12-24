@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
   CheckCircle2,
@@ -26,6 +27,7 @@ import type {
 import { aiAssistantService } from "@/services/aiAssistant.service";
 import { orderService } from "@/services/order.service";
 import { addressService } from "@/services/address.service";
+import { walletService } from "@/services/wallet.service";
 import { getImageUrl } from "@/utils/image";
 import { appToast, getApiErrorMessage } from "@/utils/toast";
 
@@ -41,7 +43,9 @@ function formatVnd(amount: number): string {
 }
 
 function mapPaymentMethodToBackend(method: AiPaymentMethod): PaymentMethod {
-  return method === "VnPay" ? 3 : 0;
+  if (method === "VnPay") return 3;
+  if (method === "Wallet") return 4;
+  return 0;
 }
 
 export function AiOrderDraftCard({
@@ -51,8 +55,12 @@ export function AiOrderDraftCard({
   onOrderPlaced,
 }: AiOrderDraftCardProps) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [draft, setDraft] = useState<AiOrderDraft>(initialDraft);
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
+  const [walletBalance, setWalletBalance] = useState<number | null>(
+    initialDraft.wallet_balance ?? null,
+  );
   const [note, setNote] = useState(initialDraft.note || "");
   const [isRecalculating, setIsRecalculating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -62,6 +70,9 @@ export function AiOrderDraftCard({
   useEffect(() => {
     setDraft(initialDraft);
     setNote(initialDraft.note || "");
+    if (typeof initialDraft.wallet_balance === "number") {
+      setWalletBalance(initialDraft.wallet_balance);
+    }
   }, [initialDraft]);
 
   useEffect(() => {
@@ -75,6 +86,16 @@ export function AiOrderDraftCard({
       })
       .catch(() => {
         // Keep draft's current address if address list cannot be fetched
+      });
+    walletService
+      .getBalance()
+      .then((res) => {
+        if (active && res.isSuccess && res.data && typeof res.data.balance === "number") {
+          setWalletBalance(res.data.balance);
+        }
+      })
+      .catch(() => {
+        // Keep draft's wallet_balance if balance endpoint fails
       });
     return () => {
       active = false;
@@ -112,6 +133,9 @@ export function AiOrderDraftCard({
         note: next.note ?? note,
       });
       setDraft(response.order_draft);
+      if (typeof response.order_draft.wallet_balance === "number") {
+        setWalletBalance(response.order_draft.wallet_balance);
+      }
       setWarnings(response.warnings || []);
       onDraftUpdated?.(response.order_draft);
     } catch (error) {
@@ -161,6 +185,11 @@ export function AiOrderDraftCard({
       const created = res.data;
       setPlacedOrder(created);
       onOrderPlaced?.(created);
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["wallet-balance"] }),
+        queryClient.invalidateQueries({ queryKey: ["wallet-history"] }),
+        queryClient.invalidateQueries({ queryKey: ["my-order-history"] }),
+      ]);
 
       void aiAssistantService.trackOrderConfirmed({
         session_id: sessionId,
@@ -222,6 +251,10 @@ export function AiOrderDraftCard({
   }
 
   const eligibleVouchers = draft.available_vouchers.filter((v) => v.is_eligible);
+  const isWalletInsufficient =
+    draft.payment_method === "Wallet" &&
+    walletBalance !== null &&
+    walletBalance < draft.total_amount;
 
   return (
     <div className="relative mt-2.5 overflow-hidden rounded-2xl border border-orange-200 bg-white shadow-sm">
@@ -371,8 +404,8 @@ export function AiOrderDraftCard({
               <CreditCard size={12} className="text-[#E8441A]" />
               Thanh toán
             </span>
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-200/70 p-0.5">
-              {(["Cash", "VnPay"] as AiPaymentMethod[]).map((method) => (
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-200/70 p-0.5">
+              {(["Cash", "VnPay", "Wallet"] as AiPaymentMethod[]).map((method) => (
                 <button
                   key={method}
                   type="button"
@@ -382,18 +415,38 @@ export function AiOrderDraftCard({
                       void recalculate({ payment_method: method });
                     }
                   }}
-                  className={`rounded-md py-1 text-[11px] font-semibold transition ${
+                  className={`rounded-md py-1 text-[10.5px] font-semibold transition ${
                     draft.payment_method === method
                       ? "bg-white text-[#E8441A] shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  {method === "Cash" ? "COD" : "VNPay"}
+                  {method === "Cash" ? "COD" : method === "VnPay" ? "VNPay" : "Ví"}
                 </button>
               ))}
             </div>
           </div>
         </div>
+
+        {draft.payment_method === "Wallet" && walletBalance !== null && (
+          <div
+            className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] ${
+              isWalletInsufficient
+                ? "border-red-200 bg-red-50 text-red-700"
+                : "border-emerald-200 bg-emerald-50 text-emerald-800"
+            }`}
+          >
+            <span className="inline-flex items-center gap-1 font-semibold">
+              <Wallet size={12} />
+              Số dư ví: {formatVnd(walletBalance)}
+            </span>
+            <span>
+              {isWalletInsufficient
+                ? `Thiếu ${formatVnd(draft.total_amount - walletBalance)}`
+                : "Đủ thanh toán"}
+            </span>
+          </div>
+        )}
 
         {/* Voucher selector */}
         {eligibleVouchers.length > 0 && (
@@ -466,7 +519,7 @@ export function AiOrderDraftCard({
 
         <button
           type="button"
-          disabled={isSubmitting || isRecalculating}
+          disabled={isSubmitting || isRecalculating || isWalletInsufficient}
           onClick={handleConfirmOrder}
           className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E8441A] to-[#FF6B35] px-4 py-2.5 text-[13px] font-bold text-white shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
         >
@@ -475,9 +528,19 @@ export function AiOrderDraftCard({
               <Loader2 size={15} className="animate-spin" />
               Đang tạo đơn hàng...
             </>
-          ) : draft.payment_method === "VnPay" ? (
+          ) : isWalletInsufficient ? (
             <>
               <Wallet size={15} />
+              Số dư ví không đủ
+            </>
+          ) : draft.payment_method === "Wallet" ? (
+            <>
+              <Wallet size={15} />
+              Xác nhận & Thanh toán bằng Ví
+            </>
+          ) : draft.payment_method === "VnPay" ? (
+            <>
+              <CreditCard size={15} />
               Xác nhận & Thanh toán VNPay
             </>
           ) : (

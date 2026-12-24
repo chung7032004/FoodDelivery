@@ -11,6 +11,7 @@ import {
   MessageSquareWarning,
   PackageOpen,
   ShoppingBag,
+  Sparkles,
   Store,
   Ticket,
   Truck,
@@ -29,7 +30,10 @@ interface NavGroup {
 const navGroups: NavGroup[] = [
   {
     title: 'Tổng quan',
-    items: [{ label: 'Bảng điều hành', to: '/admin', icon: LayoutDashboard }],
+    items: [
+      { label: 'Bảng điều hành', to: '/admin', icon: LayoutDashboard },
+      { label: 'Phân tích AI', to: '/admin/ai-analytics', icon: Sparkles },
+    ],
   },
   {
     title: 'Vận hành & Duyệt',
