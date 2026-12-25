@@ -10,6 +10,7 @@ using FoodDelivery.Service.StateMachine;
 using FoodDelivery.Repositories;
 using FoodDelivery.Constants;
 using FoodDelivery.DTOs.Modifier;
+using FoodDelivery.Service.Interfaces.IFinance;
 using FoodDelivery.Service.Interfaces.IModifiers;
 using FoodDelivery.Service.Interfaces.IShipping;
 using FoodDelivery.Service.Interfaces.IPayment;
@@ -36,6 +37,7 @@ public class OrderService :IOrderService
     private readonly IOrderAutomationService? _orderAutomationService;
     private readonly IOrderChatService? _orderChatService;
     private readonly IProductModifierResolver? _modifierResolver;
+    private readonly IOrderSettlementService? _orderSettlementService;
     private readonly IUnitOfWork _unitOfWork;
     public OrderService (
         IProductRepository productRepo,
@@ -57,7 +59,8 @@ public class OrderService :IOrderService
         IVoucherService? voucherService = null,
         IOrderAutomationService? orderAutomationService = null,
         IOrderChatService? orderChatService = null,
-        IProductModifierResolver? modifierResolver = null)
+        IProductModifierResolver? modifierResolver = null,
+        IOrderSettlementService? orderSettlementService = null)
     {
         _productRepository = productRepo;
         _orderRepository = orderRepo;
@@ -79,6 +82,7 @@ public class OrderService :IOrderService
         _orderAutomationService = orderAutomationService;
         _orderChatService = orderChatService;
         _modifierResolver = modifierResolver;
+        _orderSettlementService = orderSettlementService;
     }
 
     private async Task NotifyRestaurantUsersAsync(Guid restaurantId, NotificationRequest request)
@@ -238,6 +242,9 @@ public class OrderService :IOrderService
 
         if (onSuccess != null)
             await onSuccess(order);
+
+        if (next == OrderStatus.Completed && _orderSettlementService is not null)
+            await _orderSettlementService.SettleOrderAsync(order.Id, actorUserId);
 
         if (transaction is not null)
             await transaction.CommitAsync();

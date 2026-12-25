@@ -21,6 +21,7 @@ import AdminReviewsPage from '@/pages/Admin/AdminReviewsPage';
 import AdminShippersPage from '@/pages/Admin/AdminShippersPage';
 import AdminCategoriesPage from '@/pages/Admin/AdminCategoriesPage';
 import AdminDashboardPage from '@/pages/Admin/AdminDashboardPage';
+import AdminFinancePage from '@/pages/Admin/AdminFinancePage';
 import AdminAiAnalyticsPage from '@/pages/Admin/AdminAiAnalyticsPage';
 import AdminProductsPage from '@/pages/Admin/AdminProductsPage';
 import VoucherManagementPage from '@/pages/Admin/VoucherManagementPage';
@@ -72,6 +73,14 @@ export function AppRoutes() {
         element={
           <ProtectedRoute requiredRoles={['Admin']}>
             <AdminDashboardPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/finance"
+        element={
+          <ProtectedRoute requiredRoles={['Admin']}>
+            <AdminFinancePage />
           </ProtectedRoute>
         }
       />

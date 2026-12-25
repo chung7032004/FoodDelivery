@@ -3,6 +3,7 @@ using FoodDelivery.DTOs.Category;
 using FoodDelivery.Entities;
 using FoodDelivery.Repositories.Interfaces;
 using FoodDelivery.Service.Interfaces;
+using FoodDelivery.Service.Interfaces.ISearch;
 
 
 namespace FoodDelivery.Service.Implementations
@@ -13,15 +14,18 @@ namespace FoodDelivery.Service.Implementations
         private readonly ICategoryRepository _repo;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IFileService _fileService;
+        private readonly IProductSearchTextSyncService? _productSearchTextSyncService;
 
         public CategoryService(
             ICategoryRepository repo,
             IUnitOfWork unitOfWork,
-            IFileService fileService)
+            IFileService fileService,
+            IProductSearchTextSyncService? productSearchTextSyncService = null)
         {
             _repo = repo;
             _unitOfWork = unitOfWork;
             _fileService = fileService;
+            _productSearchTextSyncService = productSearchTextSyncService;
         }
 
         public async Task<Result<PagedResponse<CategoryResponseDto>>> GetAllCategoriesAsync(string? search, int page, int pageSize)
@@ -89,6 +93,7 @@ namespace FoodDelivery.Service.Implementations
             var category = await _repo.GetByIdAsync(id);
             if (category == null) return HttpErrors.NotFound("CATEGORY_NOT_FOUND", "Không tìm thấy danh mục.");
 
+            var nameChanged = !string.Equals(category.Name, dto.Name, StringComparison.Ordinal);
             category.Name = dto.Name;
             category.Description = dto.Description;
             category.DisplayOrder = dto.DisplayOrder;
@@ -117,6 +122,10 @@ namespace FoodDelivery.Service.Implementations
 
             _repo.Update(category);
             await _unitOfWork.SaveChangesAsync();
+            if (nameChanged && _productSearchTextSyncService is not null)
+            {
+                await _productSearchTextSyncService.SyncForCategoryAsync(category.Id);
+            }
             return Result.Success();
         }
 

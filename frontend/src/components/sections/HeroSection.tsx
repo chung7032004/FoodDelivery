@@ -1,6 +1,19 @@
-import { FormEvent } from 'react';
-import { ArrowDown, ArrowRight, Clock3, Search, ShieldCheck, Sparkles } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  ArrowDown,
+  ArrowRight,
+  Clock3,
+  Loader2,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Store,
+  Utensils,
+  X,
+} from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { productService } from '@/services/product.service';
 
 interface HeroSectionProps {
   searchTerm: string;
@@ -8,19 +21,60 @@ interface HeroSectionProps {
   onSearch: () => void;
 }
 
+function formatCurrencyVnd(amount: number): string {
+  return `${new Intl.NumberFormat('vi-VN').format(amount)}đ`;
+}
+
 export function HeroSection({ searchTerm, onSearchChange, onSearch }: HeroSectionProps) {
+  const navigate = useNavigate();
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchTerm.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(event.target as Node)) {
+        setIsDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const { data: suggestionsData, isFetching: isSearching } = useQuery({
+    queryKey: ['hero-product-suggestions', debouncedQuery],
+    enabled: debouncedQuery.length >= 2 && isDropdownOpen,
+    staleTime: 30_000,
+    queryFn: async () => {
+      const res = await productService.getSuggestions(debouncedQuery, 6);
+      return res.data ?? [];
+    },
+  });
+
+  const suggestions = suggestionsData ?? [];
+
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setIsDropdownOpen(false);
     onSearch();
   }
 
   return (
-    <section className="relative isolate overflow-hidden bg-[#fff8f2]">
-      <div className="pointer-events-none absolute -right-32 -top-40 -z-10 h-[34rem] w-[34rem] rounded-full bg-orange-200/50 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-48 left-1/4 -z-10 h-96 w-96 rounded-full bg-amber-100/70 blur-3xl" />
+    <section className="relative isolate bg-[#fff8f2]">
+      <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+        <div className="absolute -right-32 -top-40 h-[34rem] w-[34rem] rounded-full bg-orange-200/50 blur-3xl" />
+        <div className="absolute -bottom-48 left-1/4 h-96 w-96 rounded-full bg-amber-100/70 blur-3xl" />
+      </div>
 
       <div className="mx-auto grid max-w-7xl items-center gap-8 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[1.05fr_.95fr] lg:gap-12 lg:px-8 lg:py-20">
-        <div className="relative z-10">
+        <div className="relative z-20">
           <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-orange-200 bg-white/80 px-3.5 py-2 text-xs font-semibold text-orange-700 shadow-sm">
             <Sparkles size={15} />
             Món ngon giao đến tận cửa
@@ -34,29 +88,119 @@ export function HeroSection({ searchTerm, onSearchChange, onSearch }: HeroSectio
             Khám phá thực đơn quanh bạn, chọn món yêu thích và đặt hàng chỉ với vài thao tác.
           </p>
 
-          <form
-            onSubmit={submitSearch}
-            className="mt-8 flex max-w-xl flex-col gap-2 rounded-2xl border border-orange-100 bg-white p-2 shadow-[0_16px_50px_rgba(114,61,24,0.10)] sm:flex-row sm:items-center"
-          >
-            <label htmlFor="home-product-search" className="sr-only">Tìm món ăn</label>
-            <div className="flex min-w-0 flex-1 items-center gap-3 px-3">
-              <Search size={20} className="shrink-0 text-orange-500" />
-              <input
-                id="home-product-search"
-                type="search"
-                value={searchTerm}
-                onChange={(event) => onSearchChange(event.target.value)}
-                placeholder="Bạn muốn ăn món gì?"
-                className="h-11 w-full min-w-0 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400"
-              />
-            </div>
-            <button
-              type="submit"
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#e8441a] px-5 text-sm font-bold text-white transition hover:bg-[#cc3a15] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2"
+          <div ref={searchContainerRef} className="relative mt-8 max-w-xl">
+            <form
+              onSubmit={submitSearch}
+              className="flex flex-col gap-2 rounded-2xl border border-orange-100 bg-white p-2 shadow-[0_16px_50px_rgba(114,61,24,0.10)] sm:flex-row sm:items-center"
             >
-              Tìm món <ArrowRight size={17} />
-            </button>
-          </form>
+              <label htmlFor="home-product-search" className="sr-only">Tìm món ăn</label>
+              <div className="flex min-w-0 flex-1 items-center gap-3 px-3">
+                <Search size={20} className="shrink-0 text-orange-500" />
+                <input
+                  id="home-product-search"
+                  type="text"
+                  autoComplete="off"
+                  value={searchTerm}
+                  onFocus={() => setIsDropdownOpen(true)}
+                  onChange={(event) => {
+                    onSearchChange(event.target.value);
+                    setIsDropdownOpen(true);
+                  }}
+                  placeholder="Bạn muốn ăn món gì? (VD: mỳ bò, cá nục, highland...)"
+                  className="h-11 w-full min-w-0 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    aria-label="Xóa từ khóa"
+                    onClick={() => {
+                      onSearchChange('');
+                      setDebouncedQuery('');
+                      setIsDropdownOpen(false);
+                    }}
+                    className="rounded-full p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                  >
+                    <X size={16} />
+                  </button>
+                )}
+              </div>
+              <button
+                type="submit"
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#e8441a] px-5 text-sm font-bold text-white transition hover:bg-[#cc3a15] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2"
+              >
+                Tìm món <ArrowRight size={17} />
+              </button>
+            </form>
+
+            {isDropdownOpen && debouncedQuery.length >= 2 && (
+              <div className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-2xl border border-orange-100 bg-white shadow-[0_24px_60px_rgba(15,23,42,0.16)]">
+                <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 text-xs font-semibold text-slate-500">
+                  <span>Kết quả nhanh cho &ldquo;{debouncedQuery}&rdquo;</span>
+                  {isSearching && <Loader2 size={14} className="animate-spin text-orange-500" />}
+                </div>
+
+                {!isSearching && suggestions.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-sm text-slate-500">
+                    Không tìm thấy món nào khớp với &ldquo;{debouncedQuery}&rdquo;.
+                  </div>
+                ) : (
+                  <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
+                    {suggestions.map((item) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsDropdownOpen(false);
+                            navigate(`/product/${item.id}`);
+                          }}
+                          className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-orange-50/70"
+                        >
+                          {item.mainImageUrl ? (
+                            <img
+                              src={item.mainImageUrl}
+                              alt={item.name}
+                              className="h-11 w-11 shrink-0 rounded-xl object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-400">
+                              <Utensils size={18} />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-slate-900">{item.name}</p>
+                            <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-slate-500">
+                              <Store size={12} className="shrink-0 text-slate-400" />
+                              <span className="truncate">{item.restaurantName}</span>
+                              <span>•</span>
+                              <span className="truncate">{item.categoryName}</span>
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <p className="text-sm font-bold text-[#e8441a]">{formatCurrencyVnd(item.price)}</p>
+                            {!item.isAvailable && (
+                              <span className="text-[10px] font-medium text-slate-400">Tạm hết</span>
+                            )}
+                          </div>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDropdownOpen(false);
+                    navigate(`/products?q=${encodeURIComponent(debouncedQuery)}`);
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 border-t border-slate-100 bg-orange-50/60 px-4 py-2.5 text-xs font-bold text-[#e8441a] transition hover:bg-orange-100/70"
+                >
+                  Xem tất cả kết quả & bộ lọc cho &ldquo;{debouncedQuery}&rdquo;
+                  <ArrowRight size={14} />
+                </button>
+              </div>
+            )}
+          </div>
 
           <div className="mt-7 flex flex-wrap gap-x-6 gap-y-3 text-sm text-slate-600">
             <span className="inline-flex items-center gap-2">

@@ -178,11 +178,11 @@ export function AiOrderChatWidget() {
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end">
+    <div className="fixed bottom-4 right-4 z-[60] flex flex-col items-end sm:bottom-5 sm:right-5">
       {isOpen && (
         <section
           aria-label="Trợ lý đặt món EatRush AI"
-          className="mb-3 flex h-[min(640px,calc(100vh-110px))] w-[min(410px,calc(100vw-24px))] flex-col overflow-hidden rounded-3xl border border-slate-200 bg-slate-50 shadow-[0_24px_60px_rgba(15,23,42,0.22)]"
+          className="mb-3 flex h-[min(600px,calc(100dvh-160px))] w-[min(410px,calc(100vw-24px))] flex-col overflow-hidden rounded-3xl border border-slate-200 bg-slate-50 shadow-[0_24px_60px_rgba(15,23,42,0.22)]"
         >
           {/* Header */}
           <header className="flex items-center justify-between gap-2 bg-gradient-to-r from-[#E8441A] to-[#FF6B35] px-4 py-3 text-white">

@@ -4,6 +4,7 @@ import {
   Boxes,
   ChevronRight,
   Home,
+  Landmark,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -32,6 +33,7 @@ const navGroups: NavGroup[] = [
     title: 'Tổng quan',
     items: [
       { label: 'Bảng điều hành', to: '/admin', icon: LayoutDashboard },
+      { label: 'Tài chính & Quỹ sàn', to: '/admin/finance', icon: Landmark },
       { label: 'Phân tích AI', to: '/admin/ai-analytics', icon: Sparkles },
     ],
   },

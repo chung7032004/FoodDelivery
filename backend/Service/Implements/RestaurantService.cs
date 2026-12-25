@@ -7,6 +7,7 @@ using FoodDelivery.Entities;
 using FoodDelivery.Repositories;
 using FoodDelivery.Repositories.Interfaces;
 using FoodDelivery.Service.Interfaces;
+using FoodDelivery.Service.Interfaces.ISearch;
 
 namespace FoodDelivery.Service.Implementations;
 public class RestaurantService : IRestaurantService
@@ -17,6 +18,7 @@ public class RestaurantService : IRestaurantService
     private readonly INotificationService _notificationService;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPermissionService? _permissionService;
+    private readonly IProductSearchTextSyncService? _productSearchTextSyncService;
 
     public RestaurantService(
         IRestaurantRepository restaurantRepository,
@@ -24,7 +26,8 @@ public class RestaurantService : IRestaurantService
         IRoleRepository roleRepository,
         INotificationService notificationService,
         IUnitOfWork unitOfWork,
-        IPermissionService? permissionService = null)
+        IPermissionService? permissionService = null,
+        IProductSearchTextSyncService? productSearchTextSyncService = null)
     {
         _restaurantRepository = restaurantRepository;
         _userRepository = userRepository;
@@ -32,6 +35,7 @@ public class RestaurantService : IRestaurantService
         _notificationService = notificationService;
         _unitOfWork = unitOfWork;
         _permissionService = permissionService;
+        _productSearchTextSyncService = productSearchTextSyncService;
     }
 
     private async Task NotifyAdminsAsync(string restaurantName)
@@ -198,7 +202,9 @@ public class RestaurantService : IRestaurantService
             || request.OpenTime == request.CloseTime)
             return HttpErrors.BadRequest("INVALID_INPUT", "Thông tin nhà hàng không hợp lệ.");
 
-        restaurant.Name = request.Name.Trim();
+        var trimmedName = request.Name.Trim();
+        var nameChanged = !string.Equals(restaurant.Name, trimmedName, StringComparison.Ordinal);
+        restaurant.Name = trimmedName;
         restaurant.Address = request.Address.Trim();
         restaurant.Phone = phone;
         restaurant.Latitude = request.Latitude;
@@ -208,6 +214,8 @@ public class RestaurantService : IRestaurantService
         restaurant.UpdatedAt = DateTime.UtcNow;
         await _restaurantRepository.UpdateAsync(restaurant);
         await _unitOfWork.SaveChangesAsync();
+        if (nameChanged && _productSearchTextSyncService is not null)
+            await _productSearchTextSyncService.SyncForRestaurantAsync(restaurant.Id);
         if (_permissionService is not null)
             await _permissionService.InvalidateCacheAsync(restaurant.OwnerId);
         return Result.Success();

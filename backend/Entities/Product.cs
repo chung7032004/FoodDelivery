@@ -9,6 +9,7 @@ namespace FoodDelivery.Entities
         public decimal Price { get; set; }
         public decimal? CostPrice { get; set; }
         public string Description { get; set; } = string.Empty;
+        public string SearchText { get; set; } = string.Empty;
         public bool IsAvailable { get; set; } = true;
         public bool IsFeatured { get; set; } = false;
         public int DisplayOrder { get; set; } = 0;

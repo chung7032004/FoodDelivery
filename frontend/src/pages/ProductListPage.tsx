@@ -1,12 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Search, SlidersHorizontal, Utensils, ChevronDown, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  Search,
+  SlidersHorizontal,
+  Utensils,
+  ChevronDown,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  Store,
+} from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { Footer } from '@/components/layout/Footer';
 import { HeaderNav } from '@/components/layout/header/HeaderNav';
 import { productService } from '@/services/product.service';
 import type { Dish } from '@/types';
+import type { ProductSortOption } from '@/types/product';
 import Skeleton from '@/components/ui/Skeleton';
 import { DishCard } from '@/components/sections/DishCard';
 import { useAuth } from '@/contexts/AuthContext';
@@ -15,29 +26,95 @@ import Input from '@/components/ui/Input';
 import { mapProductToDish } from '@/utils/mappers';
 import { appToast } from '@/utils/toast';
 
+function formatCurrencyVnd(amount: number): string {
+  return `${new Intl.NumberFormat('vi-VN').format(amount)}đ`;
+}
+
+function parseOptionalPrice(raw: string): number | undefined {
+  const cleaned = raw.trim();
+  if (!cleaned) return undefined;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
 export const ProductListPage = () => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [sortBy, setSortBy] = useState<string>('popular');
-  const [page, setPage] = useState(1);
-  const pageSize = 12;
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const categoryId = searchParams.get('categoryId');
+  const initialQuery = searchParams.get('q') ?? '';
+
+  const [searchTerm, setSearchTerm] = useState(initialQuery);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialQuery.trim());
+  const [isSuggestOpen, setIsSuggestOpen] = useState(false);
+
+  useEffect(() => {
+    setSearchTerm((prev) => (prev.trim() === initialQuery.trim() ? prev : initialQuery));
+    setDebouncedSearch(initialQuery.trim());
+    if (initialQuery.trim()) {
+      setSortBy((prev) => (prev === 'popular' || prev === 'newest' ? 'relevance' : prev));
+    }
+    setPage(1);
+  }, [initialQuery]);
+
+  const [minPriceInput, setMinPriceInput] = useState('');
+  const [maxPriceInput, setMaxPriceInput] = useState('');
+  const [debouncedMinPrice, setDebouncedMinPrice] = useState<number | undefined>(undefined);
+  const [debouncedMaxPrice, setDebouncedMaxPrice] = useState<number | undefined>(undefined);
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [sortBy, setSortBy] = useState<ProductSortOption>(initialQuery.trim() ? 'relevance' : 'popular');
+  const [page, setPage] = useState(1);
+
+  const pageSize = 12;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { isAuthenticated } = useAuth();
+  const searchBoxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setDebouncedSearch(searchTerm.trim());
+      const trimmed = searchTerm.trim();
+      setDebouncedSearch(trimmed);
       setPage(1);
+      if (trimmed) {
+        setSortBy((prev) => (prev === 'popular' || prev === 'newest' ? 'relevance' : prev));
+      }
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (trimmed) {
+            next.set('q', trimmed);
+          } else {
+            next.delete('q');
+          }
+          return next;
+        },
+        { replace: true }
+      );
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [searchTerm]);
+  }, [searchTerm, setSearchParams]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedMinPrice(parseOptionalPrice(minPriceInput));
+      setDebouncedMaxPrice(parseOptionalPrice(maxPriceInput));
+      setPage(1);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [minPriceInput, maxPriceInput]);
 
   useEffect(() => {
     setPage(1);
-  }, [categoryId]);
+  }, [categoryId, onlyAvailable, sortBy]);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(event.target as Node)) {
+        setIsSuggestOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const addToCartMutation = useMutation({
     mutationFn: (dish: Dish) => cartService.addItem(dish.id, 1),
@@ -47,29 +124,68 @@ export const ProductListPage = () => {
     },
   });
 
+  const { data: suggestionsData } = useQuery({
+    queryKey: ['product-suggestions', debouncedSearch],
+    enabled: debouncedSearch.length >= 2 && isSuggestOpen,
+    staleTime: 30_000,
+    queryFn: async () => {
+      const res = await productService.getSuggestions(debouncedSearch, 6);
+      return res.data ?? [];
+    },
+  });
+
   const { data: productsData, isLoading, error, refetch } = useQuery({
-    queryKey: ['products', { categoryId, searchQuery: debouncedSearch, page, pageSize }],
+    queryKey: [
+      'products',
+      {
+        categoryId,
+        searchQuery: debouncedSearch,
+        minPrice: debouncedMinPrice,
+        maxPrice: debouncedMaxPrice,
+        onlyAvailable,
+        sortBy,
+        page,
+        pageSize,
+      },
+    ],
     queryFn: async () => {
       const res = await productService.getAll({
         page,
         pageSize,
         categoryId: categoryId || undefined,
         searchQuery: debouncedSearch || undefined,
+        minPrice: debouncedMinPrice,
+        maxPrice: debouncedMaxPrice,
+        onlyAvailable,
+        sortBy,
       });
       return res.data;
     },
   });
 
-  const dishes = useMemo(() => {
-    const mapped = (productsData?.data ?? []).map(mapProductToDish);
-    if (sortBy === 'price-asc') return [...mapped].sort((a, b) => a.price - b.price);
-    if (sortBy === 'price-desc') return [...mapped].sort((a, b) => b.price - a.price);
-    if (sortBy === 'rating') return [...mapped].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
-    return [...mapped].sort((a, b) => Number(Boolean(b.isFeatured)) - Number(Boolean(a.isFeatured)));
-  }, [productsData?.data, sortBy]);
+  const dishes = useMemo(
+    () => (productsData?.data ?? []).map(mapProductToDish),
+    [productsData?.data]
+  );
 
   const totalPages = Math.max(1, productsData?.meta?.totalPages ?? 1);
   const totalCount = productsData?.meta?.totalCount ?? 0;
+  const hasActiveFilters = Boolean(
+    debouncedSearch || debouncedMinPrice !== undefined || debouncedMaxPrice !== undefined || onlyAvailable
+  );
+
+  const handleResetFilters = () => {
+    setSearchTerm('');
+    setDebouncedSearch('');
+    setMinPriceInput('');
+    setMaxPriceInput('');
+    setDebouncedMinPrice(undefined);
+    setDebouncedMaxPrice(undefined);
+    setOnlyAvailable(false);
+    setSortBy('popular');
+    setPage(1);
+    setIsSuggestOpen(false);
+  };
 
   const handleAddToCart = (dish: Dish) => {
     if (!isAuthenticated) {
@@ -78,6 +194,8 @@ export const ProductListPage = () => {
     }
     addToCartMutation.mutate(dish);
   };
+
+  const suggestions = suggestionsData ?? [];
 
   return (
     <div className="flex min-h-screen flex-col justify-between bg-background font-sans text-slate-900">
@@ -96,26 +214,136 @@ export const ProductListPage = () => {
                   Khám Phá Món Ăn
                 </h1>
                 <p className="mt-1 text-sm text-slate-500">
-                  {totalCount > 0 ? `${totalCount} món ngon sẵn sàng giao tận nơi` : 'Thưởng thức hàng ngàn món ăn ngon giao tận nơi'}
+                  {totalCount > 0
+                    ? `${totalCount} món ngon sẵn sàng giao tận nơi`
+                    : 'Hỗ trợ tìm không dấu, tìm theo tên quán, danh mục và tự sửa lỗi gõ'}
                 </p>
               </div>
 
-              <div className="w-full md:w-80">
+              <div ref={searchBoxRef} className="relative w-full md:w-96">
                 <Input
                   type="text"
-                  placeholder="Tìm kiếm món ăn, danh mục..."
+                  placeholder="Tìm món ăn, tên quán, danh mục (VD: ca nuc, bun bo)..."
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onFocus={() => setIsSuggestOpen(true)}
+                  onChange={(e) => {
+                    setSearchTerm(e.target.value);
+                    setIsSuggestOpen(true);
+                  }}
                   leftIcon={<Search size={17} />}
                   fullWidth
                 />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    aria-label="Xóa từ khóa"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setDebouncedSearch('');
+                      setIsSuggestOpen(false);
+                    }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+
+                {isSuggestOpen && debouncedSearch.length >= 2 && suggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full z-30 mt-2 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+                    <div className="border-b border-slate-100 px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Gợi ý nhanh
+                    </div>
+                    <ul className="divide-y divide-slate-100">
+                      {suggestions.map((item) => (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSuggestOpen(false);
+                              navigate(`/product/${item.id}`);
+                            }}
+                            className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition hover:bg-orange-50/70"
+                          >
+                            {item.mainImageUrl ? (
+                              <img
+                                src={item.mainImageUrl}
+                                alt={item.name}
+                                className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400">
+                                <Utensils size={16} />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-semibold text-slate-800">{item.name}</p>
+                              <p className="flex items-center gap-1 truncate text-xs text-slate-500">
+                                <Store size={12} className="shrink-0" />
+                                <span className="truncate">{item.restaurantName}</span>
+                                <span>•</span>
+                                <span className="truncate">{item.categoryName}</span>
+                              </p>
+                            </div>
+                            <span className="shrink-0 text-xs font-bold text-orange-600">
+                              {formatCurrencyVnd(item.price)}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200/80 pt-4">
-              <p className="text-xs font-medium text-slate-500">
-                Hiển thị <strong className="text-slate-800">{dishes.length}</strong> / {totalCount} món
-              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-xs font-medium text-slate-500">
+                  Hiển thị <strong className="text-slate-800">{dishes.length}</strong> / {totalCount} món
+                </p>
+
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    step={5000}
+                    placeholder="Giá từ (đ)"
+                    value={minPriceInput}
+                    onChange={(e) => setMinPriceInput(e.target.value)}
+                    className="w-28 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-brand/15"
+                  />
+                  <span className="text-xs text-slate-400">-</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={5000}
+                    placeholder="Đến (đ)"
+                    value={maxPriceInput}
+                    onChange={(e) => setMaxPriceInput(e.target.value)}
+                    className="w-28 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-brand/15"
+                  />
+                </div>
+
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50">
+                  <input
+                    type="checkbox"
+                    checked={onlyAvailable}
+                    onChange={(e) => setOnlyAvailable(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                  />
+                  Chỉ món còn hàng
+                </label>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="inline-flex items-center gap-1 rounded-xl border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-xs font-semibold text-orange-700 transition hover:bg-orange-100"
+                  >
+                    <X size={13} /> Xóa bộ lọc
+                  </button>
+                )}
+              </div>
 
               <div className="flex items-center gap-2">
                 <SlidersHorizontal size={15} className="text-slate-500" />
@@ -123,13 +351,15 @@ export const ProductListPage = () => {
                 <div className="relative">
                   <select
                     value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value)}
+                    onChange={(e) => setSortBy(e.target.value as ProductSortOption)}
                     className="cursor-pointer appearance-none rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-8 text-sm font-medium text-slate-700 shadow-sm focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-brand/15"
                   >
+                    <option value="relevance">Liên quan nhất</option>
                     <option value="popular">Nổi bật nhất</option>
-                    <option value="price-asc">Giá: Thấp đến Cao</option>
-                    <option value="price-desc">Giá: Cao đến Thấp</option>
+                    <option value="price_asc">Giá: Thấp đến Cao</option>
+                    <option value="price_desc">Giá: Cao đến Thấp</option>
                     <option value="rating">Đánh giá cao</option>
+                    <option value="newest">Mới nhất</option>
                   </select>
                   <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 </div>

@@ -2,6 +2,7 @@ using FoodDelivery.DTOs.Product;
 using FoodDelivery.Extensions;
 using FoodDelivery.Repositories.Interfaces;
 using FoodDelivery.Service.Implements;
+using FoodDelivery.Service.Interfaces.ISearch;
 using ClosedXML.Excel;
 using Microsoft.AspNetCore.Mvc;
 using PermissionConstants = FoodDelivery.Constants.Permissions;
@@ -13,22 +14,57 @@ using PermissionConstants = FoodDelivery.Constants.Permissions;
     public class ProductsController : ControllerBase
     {
         private readonly IProductService _productService;
+        private readonly IProductSearchService _productSearchService;
         private readonly IRestaurantRepository _restaurantRepository;
         private readonly IStaffRepository _staffRepository;
 
         public ProductsController(
             IProductService productService,
+            IProductSearchService productSearchService,
             IRestaurantRepository restaurantRepository,
             IStaffRepository staffRepository)
         {
             _productService = productService;
+            _productSearchService = productSearchService;
             _restaurantRepository = restaurantRepository;
             _staffRepository = staffRepository;
         }
 
         [HttpGet]
-        public async Task<IActionResult> GetAllProducts([FromQuery] Guid? categoryId, [FromQuery] string? q, [FromQuery] int page =1 , [FromQuery] int pageSize = 10, [FromQuery] Guid? restaurantId = null)
-            => Ok(await _productService.GetALlProductsAsync(categoryId, q, page, pageSize, restaurantId));
+        public async Task<IActionResult> GetAllProducts(
+            [FromQuery] Guid? categoryId,
+            [FromQuery] string? q,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 10,
+            [FromQuery] Guid? restaurantId = null,
+            [FromQuery] decimal? minPrice = null,
+            [FromQuery] decimal? maxPrice = null,
+            [FromQuery] bool onlyAvailable = false,
+            [FromQuery] string? sortBy = null,
+            CancellationToken cancellationToken = default)
+        {
+            var criteria = new ProductSearchCriteria
+            {
+                CategoryId = categoryId,
+                RestaurantId = restaurantId,
+                Query = q,
+                MinPrice = minPrice,
+                MaxPrice = maxPrice,
+                OnlyAvailable = onlyAvailable,
+                SortBy = sortBy,
+                Page = page,
+                PageSize = pageSize
+            };
+
+            return Ok(await _productSearchService.SearchAsync(criteria, cancellationToken));
+        }
+
+        [HttpGet("suggestions")]
+        public async Task<IActionResult> GetSearchSuggestions(
+            [FromQuery] string? q,
+            [FromQuery] int limit = 6,
+            CancellationToken cancellationToken = default)
+            => Ok(await _productSearchService.SuggestAsync(q, limit, cancellationToken));
         
         // [HasPermission(PermissionConstants.Products.View)]
         // [HttpGet("featured")]
