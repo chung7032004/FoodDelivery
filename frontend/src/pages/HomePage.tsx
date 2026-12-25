@@ -115,6 +115,11 @@ export function HomePage() {
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
   const handleSearch = () => {
+    const trimmed = searchTerm.trim();
+    if (trimmed) {
+      navigate(`/products?q=${encodeURIComponent(trimmed)}`);
+      return;
+    }
     document.getElementById('mon-an')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 

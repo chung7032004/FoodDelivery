@@ -121,13 +121,35 @@ export function HeaderNav({ cartCount }: HeaderNavProps) {
 /* ---------- Sub-components nhỏ, chỉ dùng trong file này ---------- */
 
 function SearchPill() {
+  const navigate = useNavigate();
+  const [keyword, setKeyword] = useState('');
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const trimmed = keyword.trim();
+    navigate(trimmed ? `/products?q=${encodeURIComponent(trimmed)}` : '/products');
+  };
+
   return (
-    <div className="group hidden cursor-pointer items-center gap-2.5 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm text-muted shadow-sm transition-all duration-200 hover:border-white/20 hover:bg-white/10 active:scale-95 md:flex">
-      <span className="rounded-full bg-[#fb6900]/10 p-1 text-[#fb6900] transition-all duration-200 group-hover:scale-115 group-hover:bg-[#fb6900] group-hover:text-white">
-        <Search size={16} />
-      </span>
-      <span className="transition-colors group-hover:text-orange-500">Tìm món...</span>
-    </div>
+    <form
+      onSubmit={handleSubmit}
+      className="group hidden items-center gap-2 rounded-full border border-slate-200/80 bg-white/80 px-3 py-1.5 text-sm shadow-sm transition-all duration-200 focus-within:border-orange-400 focus-within:ring-2 focus-within:ring-orange-500/15 md:flex"
+    >
+      <button
+        type="submit"
+        aria-label="Tìm món ăn"
+        className="rounded-full bg-[#fb6900]/10 p-1 text-[#fb6900] transition-all duration-200 hover:bg-[#fb6900] hover:text-white"
+      >
+        <Search size={15} />
+      </button>
+      <input
+        type="text"
+        value={keyword}
+        onChange={(e) => setKeyword(e.target.value)}
+        placeholder="Tìm món..."
+        className="w-28 bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400 transition-all focus:w-44"
+      />
+    </form>
   );
 }
 

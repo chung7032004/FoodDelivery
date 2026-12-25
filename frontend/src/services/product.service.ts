@@ -1,6 +1,11 @@
 import { ApiResult } from "@/types";
 import { PagedResponse } from "@/types/common";
-import { ProductDetailResponseDto, ProductQueryParams, ProductResponseDto } from "@/types/product";
+import {
+    ProductDetailResponseDto,
+    ProductQueryParams,
+    ProductResponseDto,
+    ProductSearchSuggestionDto,
+} from "@/types/product";
 import { api } from "./api";
 
 export interface ProductBulkImportResponse {
@@ -10,7 +15,25 @@ export interface ProductBulkImportResponse {
 
 export const productService = {
     getAll : async (params : ProductQueryParams) : Promise<ApiResult<PagedResponse<ProductResponseDto>>> =>{
-        const {data} = await api.get<ApiResult<PagedResponse<ProductResponseDto>>>("/products", { params: { categoryId: params.categoryId, restaurantId: params.restaurantId, q: params.searchQuery, page: params.page, pageSize: params.pageSize } });
+        const {data} = await api.get<ApiResult<PagedResponse<ProductResponseDto>>>("/products", {
+            params: {
+                categoryId: params.categoryId,
+                restaurantId: params.restaurantId,
+                q: params.searchQuery,
+                minPrice: params.minPrice,
+                maxPrice: params.maxPrice,
+                onlyAvailable: params.onlyAvailable || undefined,
+                sortBy: params.sortBy,
+                page: params.page,
+                pageSize: params.pageSize,
+            },
+        });
+        return data;
+    },
+    getSuggestions : async (query: string, limit = 6) : Promise<ApiResult<ProductSearchSuggestionDto[]>> => {
+        const { data } = await api.get<ApiResult<ProductSearchSuggestionDto[]>>("/products/suggestions", {
+            params: { q: query, limit },
+        });
         return data;
     },
     getDetailById : async (id : string ) : Promise<ApiResult<ProductDetailResponseDto>> =>{

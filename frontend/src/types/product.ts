@@ -18,12 +18,34 @@ export interface ProductResponseDto {
   reviewCount?: number;
 }
 
+export type ProductSortOption =
+  | "relevance"
+  | "popular"
+  | "price_asc"
+  | "price_desc"
+  | "rating"
+  | "newest";
+
 export interface ProductQueryParams {
   categoryId?: string;
   restaurantId?: string;
   searchQuery?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  onlyAvailable?: boolean;
+  sortBy?: ProductSortOption;
   page?: number;
   pageSize?: number;
+}
+
+export interface ProductSearchSuggestionDto {
+  id: string;
+  name: string;
+  price: number;
+  mainImageUrl: string | null;
+  categoryName: string;
+  restaurantName: string;
+  isAvailable: boolean;
 }
 
 export interface ProductImageDto {
