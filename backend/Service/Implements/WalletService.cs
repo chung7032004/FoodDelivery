@@ -93,7 +93,10 @@ public sealed class WalletService : IWalletService
             throw new ArgumentException("A transaction description is required.", nameof(description));
         if (type == WalletTransactionType.OrderRefund && orderId is null)
             throw new ArgumentException("Order refunds must reference an order.", nameof(orderId));
-        if (credit != (type is WalletTransactionType.OrderRefund or WalletTransactionType.TopUp))
+        if (credit != (type is WalletTransactionType.OrderRefund
+            or WalletTransactionType.TopUp
+            or WalletTransactionType.RestaurantPayout
+            or WalletTransactionType.ShipperPayout))
             throw new ArgumentException("Transaction type does not match the wallet balance direction.", nameof(type));
 
         await using var transaction = await _unitOfWork.BeginTransactionIfNotExistsAsync(cancellationToken);

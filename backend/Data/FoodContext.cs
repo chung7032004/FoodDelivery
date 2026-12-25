@@ -35,6 +35,9 @@ public class FoodContext : DbContext
     public DbSet<UserRoleAppeal> UserRoleAppeals { get; set; }
     public DbSet<Wallet> Wallets { get; set; }
     public DbSet<WalletTransaction> WalletTransactions { get; set; }
+    public DbSet<PlatformWallet> PlatformWallets { get; set; }
+    public DbSet<PlatformTransaction> PlatformTransactions { get; set; }
+    public DbSet<OrderSettlement> OrderSettlements { get; set; }
     public DbSet<Voucher> Vouchers { get; set; }
     public DbSet<VoucherUsage> VoucherUsages { get; set; }
     public DbSet<OrderDispatchRejection> OrderDispatchRejections { get; set; }
@@ -257,10 +260,15 @@ public class FoodContext : DbContext
             entity.HasIndex(om => om.OrderItemId);
         });
 
-        modelBuilder.Entity<Product>()
-            .HasOne(p=>p.Category)
-            .WithMany(c=>c.Products)
-            .HasForeignKey(p=>p.CategoryId);
+        modelBuilder.Entity<Product>(entity =>
+        {
+            entity.Property(p => p.SearchText)
+                .HasMaxLength(1200)
+                .HasDefaultValue(string.Empty);
+            entity.HasOne(p => p.Category)
+                .WithMany(c => c.Products)
+                .HasForeignKey(p => p.CategoryId);
+        });
 
         modelBuilder.Entity<Review>()
             .HasOne(r=>r.Product)
@@ -316,6 +324,86 @@ public class FoodContext : DbContext
             entity.HasIndex(transaction => new { transaction.OrderId, transaction.Type })
                 .IsUnique()
                 .HasFilter("\"OrderId\" IS NOT NULL AND \"Type\" = 0");
+        });
+
+        modelBuilder.Entity<PlatformWallet>(entity =>
+        {
+            entity.Property(w => w.Code).HasMaxLength(64);
+            entity.HasIndex(w => w.Code).IsUnique();
+            entity.Property(w => w.Balance).HasPrecision(18, 2);
+            entity.Property(w => w.TotalRestaurantCommission).HasPrecision(18, 2);
+            entity.Property(w => w.TotalShipperCommission).HasPrecision(18, 2);
+            entity.Property(w => w.TotalPlatformFee).HasPrecision(18, 2);
+            entity.Property(w => w.TotalVoucherSubsidy).HasPrecision(18, 2);
+            entity.Property(w => w.TotalWithdrawn).HasPrecision(18, 2);
+            entity.Property(w => w.RestaurantCommissionRate).HasPrecision(5, 4);
+            entity.Property(w => w.ShipperCommissionRate).HasPrecision(5, 4);
+            entity.Property(w => w.PlatformFeePerOrder).HasPrecision(18, 2);
+            entity.Property(w => w.RowVersion).IsConcurrencyToken();
+            entity.HasData(new PlatformWallet
+            {
+                Id = PlatformWallet.SystemWalletId,
+                Code = PlatformWallet.SystemWalletCode,
+                Balance = 0m,
+                TotalRestaurantCommission = 0m,
+                TotalShipperCommission = 0m,
+                TotalPlatformFee = 0m,
+                TotalVoucherSubsidy = 0m,
+                TotalWithdrawn = 0m,
+                RestaurantCommissionRate = 0.20m,
+                ShipperCommissionRate = 0.20m,
+                PlatformFeePerOrder = 3000m,
+                UpdatedAt = PermissionSeedTimestamp,
+                UpdatedByAdminId = null,
+                RowVersion = 0
+            });
+        });
+
+        modelBuilder.Entity<PlatformTransaction>(entity =>
+        {
+            entity.HasOne(t => t.PlatformWallet)
+                .WithMany(w => w.Transactions)
+                .HasForeignKey(t => t.PlatformWalletId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(t => t.Order)
+                .WithMany()
+                .HasForeignKey(t => t.OrderId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(t => t.PerformedByAdmin)
+                .WithMany()
+                .HasForeignKey(t => t.PerformedByAdminId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(t => t.Type).HasConversion<int>();
+            entity.Property(t => t.OrderCode).HasMaxLength(64);
+            entity.Property(t => t.Amount).HasPrecision(18, 2);
+            entity.Property(t => t.BalanceAfter).HasPrecision(18, 2);
+            entity.Property(t => t.Description).HasMaxLength(500);
+            entity.HasIndex(t => new { t.PlatformWalletId, t.CreatedAt });
+            entity.HasIndex(t => t.OrderId);
+        });
+
+        modelBuilder.Entity<OrderSettlement>(entity =>
+        {
+            entity.HasOne(s => s.Order)
+                .WithOne()
+                .HasForeignKey<OrderSettlement>(s => s.OrderId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(s => s.OrderId).IsUnique();
+            entity.HasIndex(s => s.SettledAt);
+            entity.Property(s => s.OrderCode).HasMaxLength(64);
+            entity.Property(s => s.PaymentMethod).HasConversion<int>();
+            entity.Property(s => s.OrderSubtotal).HasPrecision(18, 2);
+            entity.Property(s => s.ShippingFee).HasPrecision(18, 2);
+            entity.Property(s => s.PlatformFee).HasPrecision(18, 2);
+            entity.Property(s => s.VoucherDiscountTotal).HasPrecision(18, 2);
+            entity.Property(s => s.PlatformVoucherSubsidy).HasPrecision(18, 2);
+            entity.Property(s => s.RestaurantCommissionRate).HasPrecision(5, 4);
+            entity.Property(s => s.ShipperCommissionRate).HasPrecision(5, 4);
+            entity.Property(s => s.RestaurantCommissionAmount).HasPrecision(18, 2);
+            entity.Property(s => s.ShipperCommissionAmount).HasPrecision(18, 2);
+            entity.Property(s => s.RestaurantNetPayout).HasPrecision(18, 2);
+            entity.Property(s => s.ShipperNetPayout).HasPrecision(18, 2);
+            entity.Property(s => s.PlatformNetRevenue).HasPrecision(18, 2);
         });
 
         modelBuilder.Entity<OrderDetail>(entity =>

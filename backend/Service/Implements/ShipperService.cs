@@ -1,5 +1,6 @@
 using FoodDelivery.Entities;
 using FoodDelivery.Service.Interfaces;
+using FoodDelivery.Service.Interfaces.IFinance;
 using FoodDelivery.Repositories.Interfaces;
 using FoodDelivery.Common;
 using FoodDelivery.DTOs.Notification;
@@ -24,6 +25,7 @@ namespace FoodDelivery.Service.Implements
         private readonly IOrderAutomationService? _orderAutomationService;
         private readonly IOrderChatService? _orderChatService;
         private readonly IPermissionService? _permissionService;
+        private readonly IOrderSettlementService? _orderSettlementService;
 
         public ShipperService(
             IShipperRepository shipperRepository,
@@ -36,7 +38,8 @@ namespace FoodDelivery.Service.Implements
             IUnitOfWork unitOfWork,
             IOrderAutomationService? orderAutomationService = null,
             IOrderChatService? orderChatService = null,
-            IPermissionService? permissionService = null)
+            IPermissionService? permissionService = null,
+            IOrderSettlementService? orderSettlementService = null)
         {
             _shipperRepository = shipperRepository;
             _roleRepository = roleRepository;
@@ -49,6 +52,7 @@ namespace FoodDelivery.Service.Implements
             _orderAutomationService = orderAutomationService;
             _orderChatService = orderChatService;
             _permissionService = permissionService;
+            _orderSettlementService = orderSettlementService;
         }
 
         private async Task CreateRequiredNotificationAsync(Guid userId, NotificationRequest request)
@@ -688,6 +692,9 @@ namespace FoodDelivery.Service.Implements
             var saved = await _shipperRepository.SaveChangesAsync();
             if (saved && orderDetail.Order != null)
             {
+                if (_orderSettlementService is not null)
+                    await _orderSettlementService.SettleOrderAsync(orderId, userId);
+
                 await CreateRequiredNotificationAsync(orderDetail.Order.CustomerId, new NotificationRequest
                 {
                     Title = "Đơn hàng đã được giao",
