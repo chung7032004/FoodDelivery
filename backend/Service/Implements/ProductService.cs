@@ -2,7 +2,9 @@ using FoodDelivery.Common;
 using FoodDelivery.DTOs.Product;
 using FoodDelivery.Entities;
 using FoodDelivery.Repositories.Interfaces;
+using FoodDelivery.Service.Implements.Search;
 using FoodDelivery.Service.Interfaces;
+using FoodDelivery.Service.Interfaces.ISearch;
 using ClosedXML.Excel;
 using DocumentFormat.OpenXml.Packaging;
 using System.Globalization;
@@ -16,18 +18,21 @@ namespace FoodDelivery.Service.Implements
         private readonly IRestaurantRepository _restaurantRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IFileService _fileService;
+        private readonly IProductSearchTextBuilder _searchTextBuilder;
         public ProductService(
             IProductRepository productRepo,
             ICategoryRepository categoryRepository,
             IRestaurantRepository restaurantRepository,
             IUnitOfWork unitOfWork,
-            IFileService fileService)
+            IFileService fileService,
+            IProductSearchTextBuilder? searchTextBuilder = null)
         {
             _productRepo = productRepo;
             _categoryRepository = categoryRepository;
             _restaurantRepository = restaurantRepository;
             _unitOfWork = unitOfWork;
             _fileService = fileService;
+            _searchTextBuilder = searchTextBuilder ?? new ProductSearchTextBuilder(new VietnameseSearchTextNormalizer());
         }
 
         public async Task<Result<PagedResponse<ProductResponseDto>>> GetALlProductsAsync(Guid? categoryId = null, string? searchQuery = null, int page = 1, int pageSize = 10, Guid? restaurantId = null)
@@ -104,6 +109,7 @@ namespace FoodDelivery.Service.Implements
 
             int count = await _productRepo.CountAsync(p => p.RestaurantId == request.RestaurantId && p.CategoryId == request.CategoryId);
             int displayOrder = request.DisplayOrder > 0 ? request.DisplayOrder : (count + 1) * 10;
+            var restaurant = await _restaurantRepository.GetByIdAsync(request.RestaurantId);
 
             var product = new Product
             {
@@ -113,6 +119,7 @@ namespace FoodDelivery.Service.Implements
                 Price = request.Price,
                 CostPrice = request.CostPrice,
                 Description = request.Description ?? string.Empty,
+                SearchText = _searchTextBuilder.Build(request.Name, request.Description, category.Name, restaurant?.Name),
                 IsAvailable = request.IsAvailable,
                 IsFeatured = request.IsFeatured,
                 DisplayOrder = displayOrder,
@@ -292,6 +299,7 @@ namespace FoodDelivery.Service.Implements
             }
 
             var categories = await _categoryRepository.GetApplicableToRestaurantAsync(restaurantId, cancellationToken);
+            var restaurant = await _restaurantRepository.GetByIdAsync(restaurantId);
             var categoriesByName = categories
                 .GroupBy(category => category.Name.Trim(), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
@@ -321,6 +329,7 @@ namespace FoodDelivery.Service.Implements
                     Category = category,
                     Name = row.Name,
                     Description = row.Description,
+                    SearchText = _searchTextBuilder.Build(row.Name, row.Description, category.Name, restaurant?.Name),
                     Price = row.Price,
                     CostPrice = row.CostPrice,
                     IsAvailable = true,
@@ -379,15 +388,20 @@ namespace FoodDelivery.Service.Implements
             var product = await _productRepo.GetByIdAsync(productId);
             if (product == null) return false;
 
+            string? resolvedCategoryName = product.Category?.Name;
             if (dto.CategoryId.HasValue)
             {
                 var category = await _categoryRepository.GetApplicableToRestaurantAsync(dto.CategoryId.Value, product.RestaurantId);
                 if (category == null) return false;
                 product.CategoryId = dto.CategoryId.Value;
+                resolvedCategoryName = category.Name;
             }
+
+            var restaurant = await _restaurantRepository.GetByIdAsync(product.RestaurantId);
 
             product.Name = dto.Name;
             product.Description = dto.Description ?? string.Empty;
+            product.SearchText = _searchTextBuilder.Build(product.Name, product.Description, resolvedCategoryName, restaurant?.Name);
             product.Price = dto.Price;
             product.CostPrice = dto.CostPrice;
             product.IsAvailable = dto.IsAvailable;
