@@ -185,7 +185,8 @@ export function CheckoutPage() {
 
   const foodDiscount = appliedVoucher?.foodDiscountAmount ?? 0;
   const shippingDiscount = appliedVoucher?.shippingDiscountAmount ?? 0;
-  const total = Math.max(0, subtotal - foodDiscount + (shippingFee - shippingDiscount));
+  const platformFee = shippingEstimate?.platformFee ?? 0;
+  const total = Math.max(0, subtotal - foodDiscount + (shippingFee - shippingDiscount) + platformFee);
 
   const placeOrderMutation = useMutation({
     mutationFn: () => {
@@ -283,6 +284,7 @@ export function CheckoutPage() {
             <p className="mt-1">
               Tiền món: {formatVnd(placedOrder.subtotal)} · Phí giao hàng:{" "}
               {formatVnd(placedOrder.shippingFee)}
+              {(placedOrder.platformFee ?? 0) > 0 && ` · Phí nền tảng: ${formatVnd(placedOrder.platformFee ?? 0)}`}
             </p>
             {placedOrder.voucherCode && (
               <p className="mt-1 text-sm font-medium text-emerald-800">
@@ -708,6 +710,12 @@ export function CheckoutPage() {
                   <span>Phí giao hàng</span>
                   <span>{shippingEstimate ? formatVnd(shippingFee) : "—"}</span>
                 </div>
+                {platformFee > 0 && (
+                  <div className="flex justify-between gap-3 text-slate-600">
+                    <span>Phí nền tảng</span>
+                    <span>{formatVnd(platformFee)}</span>
+                  </div>
+                )}
                 {foodDiscount > 0 && (
                   <div className="flex justify-between gap-3 font-medium text-emerald-600">
                     <span>Giảm tiền món ({appliedVoucher?.code})</span>

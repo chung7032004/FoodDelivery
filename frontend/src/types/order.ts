@@ -50,12 +50,14 @@ export interface CreatedOrder {
   voucherCode?: string | null;
   totalAmount: number;
   shippingFee: number;
+  platformFee?: number;
   estimatedDeliveryTime: string;
   paymentUrl?: string;
 }
 
 export interface ShippingFeeEstimate {
   shippingFee: number;
+  platformFee?: number;
   distance: number;
   estimatedMinutes: number;
 }
