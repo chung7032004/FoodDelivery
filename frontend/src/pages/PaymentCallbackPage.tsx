@@ -8,6 +8,7 @@ export function PaymentCallbackPage() {
     const navigate = useNavigate();
     const [loading, setLoading] = useState(true);
     const [isSuccess, setIsSuccess] = useState(false);
+    const [isTopUp, setIsTopUp] = useState(false);
     const [message, setMessage] = useState("");
 
     const orderInfo = params.get("vnp_OrderInfo");
@@ -17,14 +18,20 @@ export function PaymentCallbackPage() {
         async function verify() {
             try {
                 const { data } = await api.get(`/payment/vnpay-verify?${params.toString()}`);
+                setIsTopUp(data.type === "topup");
                 if (data.success) {
                     setIsSuccess(true);
-                    setMessage("Giao dịch thanh toán thành công!");
+                    setMessage(
+                        data.type === "topup"
+                            ? "Nạp tiền vào ví thành công!"
+                            : "Giao dịch thanh toán thành công!"
+                    );
                 } else {
                     setIsSuccess(false);
                     setMessage(data.message || "Thanh toán không thành công.");
                 }
             } catch (err: any) {
+                setIsTopUp(err.response?.data?.type === "topup");
                 setIsSuccess(false);
                 setMessage(err.response?.data?.message || "Xác thực thanh toán thất bại.");
             } finally {
@@ -65,10 +72,10 @@ export function PaymentCallbackPage() {
 
                 <div className="mt-8 flex flex-col gap-3">
                     <button
-                        onClick={() => navigate("/account?tab=orders")}
+                        onClick={() => navigate(isTopUp ? "/account?tab=wallet" : "/account?tab=orders")}
                         className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#fb6900] py-3.5 font-bold text-white transition hover:bg-[#e05d00]"
                     >
-                        Xem đơn hàng của bạn <ArrowRight className="h-4 w-4" />
+                        {isTopUp ? "Xem số dư ví của bạn" : "Xem đơn hàng của bạn"} <ArrowRight className="h-4 w-4" />
                     </button>
                     <button
                         onClick={() => navigate("/")}

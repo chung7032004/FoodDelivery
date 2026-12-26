@@ -26,4 +26,11 @@ public interface IWalletService
         Guid? orderId,
         string description,
         CancellationToken cancellationToken = default);
+    Task DebitAllowNegativeAsync(
+        Guid userId,
+        decimal amount,
+        WalletTransactionType type,
+        Guid? orderId,
+        string description,
+        CancellationToken cancellationToken = default);
 }

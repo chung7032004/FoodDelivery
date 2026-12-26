@@ -13,6 +13,7 @@ public class OrderDetailResponse
     public string ReceiverName { get; set; } = string.Empty;
     public string ReceiverPhone { get; set; } = string.Empty;
     public decimal ShippingFee { get; set; }
+    public decimal PlatformFee { get; set; }
     public DateTime? EstimatedDeliveryTime { get; set; }
     public DateTime? ActualDeliveryTime { get; set; }
     public PaymentMethod PaymentMethod { get; set; }

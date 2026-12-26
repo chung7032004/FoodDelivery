@@ -39,10 +39,8 @@ public class PlatformFinanceTests
         Assert.Equal(10_000m, result.PlatformVoucherSubsidy);
         Assert.Equal(80_000m, result.RestaurantNetPayout);
         Assert.Equal(16_000m, result.ShipperNetPayout);
-        // 20k + 4k + 3k - 10k = 17k
         Assert.Equal(17_000m, result.PlatformNetRevenue);
 
-        // Voucher do Quán tài trợ -> Quán chịu phần FoodDiscountAmount, Sàn không bị trừ trợ giá món
         var restaurantVoucherOrder = new Order
         {
             Subtotal = 100_000m,
@@ -54,8 +52,8 @@ public class PlatformFinanceTests
 
         var restResult = calculator.Calculate(restaurantVoucherOrder, settings);
         Assert.Equal(0m, restResult.PlatformVoucherSubsidy);
-        Assert.Equal(70_000m, restResult.RestaurantNetPayout); // 100k - 20k - 10k
-        Assert.Equal(27_000m, restResult.PlatformNetRevenue);  // 20k + 4k + 3k
+        Assert.Equal(70_000m, restResult.RestaurantNetPayout);
+        Assert.Equal(27_000m, restResult.PlatformNetRevenue);
     }
 
     [Fact]
@@ -65,16 +63,15 @@ public class PlatformFinanceTests
 
         var order = await harness.SeedCompletedOrderAsync("ORD-ONLINE-01", PaymentMethod.VnPay, 100_000m, 20_000m);
 
-        // Gọi đối soát lần 1
         var first = await harness.SettlementService.SettleOrderAsync(order.Id, harness.Admin1Id);
         Assert.True(first.IsSuccess);
         Assert.NotNull(first.Data);
         Assert.Equal(27_000m, first.Data!.PlatformNetRevenue);
         Assert.Equal(80_000m, first.Data.RestaurantNetPayout);
         Assert.Equal(16_000m, first.Data.ShipperNetPayout);
+        Assert.Equal(0m, first.Data.ShipperCodDeductionAmount);
         Assert.True(first.Data.PartnerWalletsCredited);
 
-        // Gọi đối soát lần 2 (kiểm tra idempotency: tuyệt đối không cộng tiền 2 lần)
         var second = await harness.SettlementService.SettleOrderAsync(order.Id, harness.Admin2Id);
         Assert.True(second.IsSuccess);
         Assert.Equal(first.Data.Id, second.Data!.Id);
@@ -92,11 +89,146 @@ public class PlatformFinanceTests
     }
 
     [Fact]
+    public async Task StandardCodModel_CreditsRestaurantDebitsShipperWalletAndLocksCodAtCreditLimit()
+    {
+        await using var harness = await FinanceTestHarness.CreateAsync();
+
+        // Cấu hình hạn mức nợ COD = 100.000đ
+        await harness.FinanceService.UpdateSettingsAsync(harness.Admin1Id, new UpdatePlatformFinanceSettingsRequest
+        {
+            RestaurantCommissionRate = 0.20m,
+            ShipperCommissionRate = 0.20m,
+            PlatformFeePerOrder = 3_000m,
+            ShipperCodCreditLimit = 100_000m
+        });
+
+        // Đơn COD 100k món + 20k ship = 120k khách trả tiền mặt cho Shipper
+        // Quán nhận +80k vào Ví Quán; Shipper hưởng 16k -> bị trừ 120k - 16k = 104k khỏi Ví Shipper (ví thành -104k)
+        var codOrder = await harness.SeedCompletedOrderAsync("ORD-COD-01", PaymentMethod.Cash, 100_000m, 20_000m);
+        var settled = await harness.SettlementService.SettleOrderAsync(codOrder.Id, harness.ShipperUserId);
+
+        Assert.True(settled.IsSuccess);
+        Assert.Equal(104_000m, settled.Data!.ShipperCodDeductionAmount);
+        Assert.True(settled.Data.PartnerWalletsCredited);
+
+        var ownerBalance = await harness.WalletService.GetBalanceAsync(harness.RestaurantOwnerId);
+        var shipperBalance = await harness.WalletService.GetBalanceAsync(harness.ShipperUserId);
+        Assert.Equal(80_000m, ownerBalance.Data!.Balance);
+        Assert.Equal(-104_000m, shipperBalance.Data!.Balance);
+
+        // Ví Shipper đang -104k (vượt hạn mức nợ 100k) -> KHÓA nhận đơn COD mới
+        var nextCodOrder = new Order { Subtotal = 50_000m, ShippingFee = 15_000m, TotalAmount = 65_000m };
+        var codCheck = await harness.CodPolicyService.ValidateCanAcceptOrderAsync(
+            harness.ShipperUserId,
+            nextCodOrder,
+            new OrderDetail { PaymentMethod = PaymentMethod.Cash });
+        Assert.False(codCheck.IsSuccess);
+        Assert.Equal("SHIPPER_COD_LIMIT_EXCEEDED", codCheck.ErrorCode);
+
+        // Nhưng vẫn ĐƯỢC PHÉP nhận đơn Online (VNPay) để cày tiền công bù nợ
+        var onlineCheck = await harness.CodPolicyService.ValidateCanAcceptOrderAsync(
+            harness.ShipperUserId,
+            nextCodOrder,
+            new OrderDetail { PaymentMethod = PaymentMethod.VnPay });
+        Assert.True(onlineCheck.IsSuccess);
+
+        // Admin xác nhận thu 150.000đ tiền mặt từ Shipper -> ví Shipper thành +46.000đ -> MỞ KHÓA COD ngay
+        var repayRes = await harness.FinanceService.SettleShipperCodDebtAsync(
+            harness.Admin2Id,
+            harness.ShipperId,
+            new SettleShipperCodDebtRequest
+            {
+                Amount = 150_000m,
+                Description = "Biên nhận PT-001 thu tiền mặt COD tại văn phòng"
+            });
+        Assert.True(repayRes.IsSuccess);
+        Assert.Equal(46_000m, repayRes.Data!.WalletBalance);
+        Assert.Equal(0m, repayRes.Data.CurrentCodDebt);
+        Assert.False(repayRes.Data.IsCodLocked);
+
+        var codCheckAfterRepay = await harness.CodPolicyService.ValidateCanAcceptOrderAsync(
+            harness.ShipperUserId,
+            nextCodOrder,
+            new OrderDetail { PaymentMethod = PaymentMethod.Cash });
+        Assert.True(codCheckAfterRepay.IsSuccess);
+    }
+
+    [Fact]
+    public async Task AutoDispatch_SkipsShipperWhoseWalletExceedsCodCreditLimit()
+    {
+        await using var harness = await FinanceTestHarness.CreateAsync();
+
+        // Shipper 1 (gần quán hơn nhưng đang nợ COD -250k, vượt hạn mức 200k)
+        await harness.WalletService.DebitAllowNegativeAsync(
+            harness.ShipperUserId,
+            250_000m,
+            WalletTransactionType.CodSettlementDeduction,
+            null,
+            "Công nợ COD cũ");
+
+        // Tạo Shipper 2 (xa hơn nhưng ví = 0đ, đủ hạn mức 200k cho đơn COD 65k)
+        var shipper2User = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "shipper2@eatrush.vn",
+            FullName = "Tài Xế Hai",
+            Phone = "0901000099",
+            PasswordHash = new byte[] { 1, 2, 3 },
+            PasswordSalt = new byte[] { 4, 5, 6 },
+            CreatedAt = DateTime.UtcNow,
+            IsActive = true
+        };
+        var shipper2 = new Shipper
+        {
+            Id = Guid.NewGuid(),
+            UserId = shipper2User.Id,
+            Status = ShipperStatus.Approved,
+            IsActive = true,
+            IsAvailable = true,
+            VehicleType = "Xe máy",
+            VehiclePlate = "43B-99999"
+        };
+        harness.Context.Users.Add(shipper2User);
+        harness.Context.Shippers.Add(shipper2);
+
+        var codOrder = new Order
+        {
+            Id = Guid.NewGuid(),
+            OrderCode = "ORD-DISPATCH-COD",
+            CustomerId = harness.CustomerId,
+            RestaurantId = harness.RestaurantId,
+            ReceiverName = "Khách",
+            ReceiverPhone = "0901000003",
+            ShippingAddress = "Đà Nẵng",
+            Subtotal = 50_000m,
+            ShippingFee = 15_000m,
+            TotalAmount = 65_000m,
+            CreatedAt = DateTime.UtcNow,
+            OrderDetail = new OrderDetail
+            {
+                PaymentMethod = PaymentMethod.Cash,
+                Status = OrderStatus.Confirmed,
+                DispatchStatus = DispatchStatus.Searching
+            }
+        };
+        harness.Context.Orders.Add(codOrder);
+        await harness.Context.SaveChangesAsync();
+
+        var shipperRepo = new ShipperRepository(harness.Context);
+        var selectedShipperId = await shipperRepo.FindNearestEligibleShipperIdAsync(
+            codOrder.Id,
+            harness.RestaurantId,
+            DateTime.UtcNow);
+
+        // Phải bỏ qua Shipper 1 (đang nợ COD) và chọn Shipper 2
+        Assert.Equal(shipper2.Id, selectedShipperId);
+    }
+
+    [Fact]
     public async Task MultiAdmin_SharesSingleTreasuryWalletAndTracksAuditPerAdmin()
     {
         await using var harness = await FinanceTestHarness.CreateAsync();
 
-        // Admin 1 thay đổi biểu phí sàn (18% quán, 15% ship, 5.000đ phí nền tảng)
         var settingsRes = await harness.FinanceService.UpdateSettingsAsync(harness.Admin1Id, new UpdatePlatformFinanceSettingsRequest
         {
             RestaurantCommissionRate = 0.18m,
@@ -107,14 +239,13 @@ public class PlatformFinanceTests
         Assert.Equal(harness.Admin1Id, settingsRes.Data!.UpdatedByAdminId);
         Assert.Equal("Admin Một", settingsRes.Data.UpdatedByAdminName);
 
-        // Đơn hoàn thành áp dụng biểu phí mới: 100k*18% + 20k*15% + 5k = 26.000đ
         var order = await harness.SeedCompletedOrderAsync("ORD-MULTI-01", PaymentMethod.Cash, 100_000m, 20_000m);
         var settled = await harness.SettlementService.SettleOrderAsync(order.Id, harness.ShipperUserId);
         Assert.True(settled.IsSuccess);
         Assert.Equal(26_000m, settled.Data!.PlatformNetRevenue);
-        Assert.False(settled.Data.PartnerWalletsCredited); // COD không cộng trùng ví online
+        Assert.True(settled.Data.PartnerWalletsCredited);
+        Assert.Equal(103_000m, settled.Data.ShipperCodDeductionAmount); // 120k - 17k (85% của 20k)
 
-        // Admin 2 rút 10.000đ từ CÙNG 1 quỹ chung
         var withdrawRes = await harness.FinanceService.WithdrawAsync(harness.Admin2Id, new PlatformWalletWithdrawRequest
         {
             Amount = 10_000m,
@@ -126,7 +257,6 @@ public class PlatformFinanceTests
         Assert.Equal(harness.Admin2Id, withdrawRes.Data.PerformedByAdminId);
         Assert.Equal("Admin Hai", withdrawRes.Data.PerformedByAdminName);
 
-        // Rút vượt quá số dư 16.000đ phải bị chặn (409 Conflict)
         var overWithdraw = await harness.FinanceService.WithdrawAsync(harness.Admin1Id, new PlatformWalletWithdrawRequest
         {
             Amount = 50_000m,
@@ -135,7 +265,6 @@ public class PlatformFinanceTests
         Assert.False(overWithdraw.IsSuccess);
         Assert.Equal("INSUFFICIENT_PLATFORM_BALANCE", overWithdraw.ErrorCode);
 
-        // Cả hệ thống vẫn chỉ tồn tại ĐÚNG 1 dòng PlatformWallet duy nhất
         Assert.Equal(1, await harness.Context.PlatformWallets.CountAsync());
     }
 
@@ -153,7 +282,6 @@ public class PlatformFinanceTests
         var backfill = await harness.FinanceService.BackfillCompletedOrdersAsync(harness.Admin1Id);
         Assert.True(backfill.IsSuccess);
         Assert.Equal(2, backfill.Data!.SettledCount);
-        // Đơn 1: 10k + 3k + 3k = 16k; Đơn 2: 20k + 4k + 3k = 27k -> Tổng 43k
         Assert.Equal(43_000m, backfill.Data.AddedPlatformNetRevenue);
 
         var after = await harness.FinanceService.GetSummaryAsync();
@@ -168,6 +296,7 @@ public class PlatformFinanceTests
         public WalletService WalletService { get; }
         public OrderSettlementService SettlementService { get; }
         public PlatformFinanceService FinanceService { get; }
+        public ShipperCodPolicyService CodPolicyService { get; }
 
         public Guid Admin1Id { get; }
         public Guid Admin2Id { get; }
@@ -183,6 +312,7 @@ public class PlatformFinanceTests
             WalletService walletService,
             OrderSettlementService settlementService,
             PlatformFinanceService financeService,
+            ShipperCodPolicyService codPolicyService,
             Guid admin1Id,
             Guid admin2Id,
             Guid customerId,
@@ -196,6 +326,7 @@ public class PlatformFinanceTests
             WalletService = walletService;
             SettlementService = settlementService;
             FinanceService = financeService;
+            CodPolicyService = codPolicyService;
             Admin1Id = admin1Id;
             Admin2Id = admin2Id;
             CustomerId = customerId;
@@ -238,6 +369,7 @@ public class PlatformFinanceTests
                 UserId = shipperUser.Id,
                 Status = ShipperStatus.Approved,
                 IsActive = true,
+                IsAvailable = true,
                 VehicleType = "Xe máy",
                 VehiclePlate = "43A-12345"
             };
@@ -251,7 +383,8 @@ public class PlatformFinanceTests
             var platformRepo = new PlatformWalletRepository(context);
             var calculator = new StandardOrderSettlementCalculator();
             var settlementService = new OrderSettlementService(context, platformRepo, calculator, walletService, uow);
-            var financeService = new PlatformFinanceService(context, platformRepo, settlementService, uow);
+            var financeService = new PlatformFinanceService(context, platformRepo, settlementService, uow, walletService);
+            var codPolicyService = new ShipperCodPolicyService(walletRepo, platformRepo, calculator);
 
             return new FinanceTestHarness(
                 connection,
@@ -259,6 +392,7 @@ public class PlatformFinanceTests
                 walletService,
                 settlementService,
                 financeService,
+                codPolicyService,
                 admin1.Id,
                 admin2.Id,
                 customer.Id,
@@ -309,7 +443,8 @@ public class PlatformFinanceTests
             Phone = phone,
             PasswordHash = new byte[] { 1, 2, 3 },
             PasswordSalt = new byte[] { 4, 5, 6 },
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow,
+            IsActive = true
         };
 
         public async ValueTask DisposeAsync()

@@ -9,9 +9,9 @@ using Microsoft.EntityFrameworkCore;
 namespace FoodDelivery.Service.Implements.Finance;
 
 /// <summary>
-/// Đối soát doanh thu tự động & idempotent khi đơn hàng đạt trạng thái Completed.
+/// Đối soát doanh thu tự động &amp; idempotent khi đơn hàng đạt trạng thái Completed.
 /// - Cộng chi tiết từng dòng thu/chi vào Quỹ Nền tảng chung (PlatformWallet + PlatformTransactions).
-/// - Với đơn thanh toán Online (VNPay / Ví / Thẻ / MoMo), tự động cộng tiền thực nhận vào Ví Chủ quán & Ví Shipper.
+/// - Ủy quyền hạch toán Ví Chủ Quán &amp; Ví Shipper cho IOrderPartnerSettlementStrategy (Online vs COD).
 /// - Chống đối soát trùng lặp nhờ Unique Index OrderSettlements(OrderId).
 /// </summary>
 public sealed class OrderSettlementService : IOrderSettlementService
@@ -19,7 +19,7 @@ public sealed class OrderSettlementService : IOrderSettlementService
     private readonly FoodContext _context;
     private readonly IPlatformWalletRepository _platformWalletRepository;
     private readonly IOrderSettlementCalculator _calculator;
-    private readonly IWalletService _walletService;
+    private readonly IReadOnlyList<IOrderPartnerSettlementStrategy> _partnerStrategies;
     private readonly IUnitOfWork _unitOfWork;
 
     public OrderSettlementService(
@@ -27,13 +27,18 @@ public sealed class OrderSettlementService : IOrderSettlementService
         IPlatformWalletRepository platformWalletRepository,
         IOrderSettlementCalculator calculator,
         IWalletService walletService,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IEnumerable<IOrderPartnerSettlementStrategy>? partnerStrategies = null)
     {
         _context = context;
         _platformWalletRepository = platformWalletRepository;
         _calculator = calculator;
-        _walletService = walletService;
         _unitOfWork = unitOfWork;
+        _partnerStrategies = partnerStrategies?.ToList() ?? new List<IOrderPartnerSettlementStrategy>
+        {
+            new OnlinePartnerSettlementStrategy(context, walletService),
+            new CodPartnerSettlementStrategy(context, walletService)
+        };
     }
 
     public async Task<Result<OrderSettlementDto?>> SettleOrderAsync(
@@ -59,7 +64,6 @@ public sealed class OrderSettlementService : IOrderSettlementService
 
         await using var transaction = await _unitOfWork.BeginTransactionIfNotExistsAsync(cancellationToken);
 
-        // Kiểm tra lại bên trong transaction để chống race condition
         if (await _platformWalletRepository.HasSettlementForOrderAsync(orderId, cancellationToken))
         {
             if (transaction is not null)
@@ -72,7 +76,12 @@ public sealed class OrderSettlementService : IOrderSettlementService
         var calc = _calculator.Calculate(order, treasury);
         var now = DateTime.UtcNow;
 
-        var isPrepaidOnline = order.OrderDetail.PaymentMethod != PaymentMethod.Cash;
+        var partnerStrategy = _partnerStrategies.FirstOrDefault(s => s.CanHandle(order.OrderDetail.PaymentMethod))
+            ?? throw new InvalidOperationException(
+                $"Không tìm thấy chiến lược đối soát đối tác cho phương thức thanh toán {order.OrderDetail.PaymentMethod}.");
+
+        var partnerOutcome = await partnerStrategy.SettlePartnersAsync(order, calc, cancellationToken);
+
         var settlement = new OrderSettlement
         {
             OrderId = order.Id,
@@ -92,14 +101,14 @@ public sealed class OrderSettlementService : IOrderSettlementService
             RestaurantNetPayout = calc.RestaurantNetPayout,
             ShipperNetPayout = calc.ShipperNetPayout,
             PlatformNetRevenue = calc.PlatformNetRevenue,
-            PartnerWalletsCredited = isPrepaidOnline,
+            ShipperCodDeductionAmount = partnerOutcome.ShipperCodDeductionAmount,
+            PartnerWalletsCredited = partnerOutcome.PartnerWalletsCredited,
             SettledAt = now,
             SettledByUserId = actorUserId
         };
 
         await _platformWalletRepository.AddSettlementAsync(settlement, cancellationToken);
 
-        // Ghi sổ cái chi tiết từng nguồn thu/chi vào Quỹ Nền tảng chung
         if (calc.RestaurantCommissionAmount > 0)
         {
             await AppendTreasuryTransactionAsync(
@@ -159,39 +168,6 @@ public sealed class OrderSettlementService : IOrderSettlementService
         treasury.UpdatedAt = now;
         treasury.RowVersion++;
 
-        // Với đơn trả trước Online (VNPay/Ví), tự động chi trả phần thực nhận vào Ví Chủ quán & Ví Shipper
-        if (isPrepaidOnline)
-        {
-            if (order.Restaurant is not null && calc.RestaurantNetPayout > 0)
-            {
-                await _walletService.CreditAsync(
-                    order.Restaurant.OwnerId,
-                    calc.RestaurantNetPayout,
-                    WalletTransactionType.RestaurantPayout,
-                    order.Id,
-                    $"Đối soát doanh thu quán từ đơn #{order.OrderCode} (đã trừ hoa hồng sàn).",
-                    cancellationToken);
-            }
-
-            if (order.OrderDetail.ShipperId.HasValue && calc.ShipperNetPayout > 0)
-            {
-                var shipper = await _context.Shippers
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(s => s.Id == order.OrderDetail.ShipperId.Value, cancellationToken);
-
-                if (shipper is not null)
-                {
-                    await _walletService.CreditAsync(
-                        shipper.UserId,
-                        calc.ShipperNetPayout,
-                        WalletTransactionType.ShipperPayout,
-                        order.Id,
-                        $"Thu nhập giao hàng đơn #{order.OrderCode} (đã trừ chiết khấu sàn).",
-                        cancellationToken);
-                }
-            }
-        }
-
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         if (transaction is not null)
             await transaction.CommitAsync(cancellationToken);
@@ -248,6 +224,7 @@ public sealed class OrderSettlementService : IOrderSettlementService
         RestaurantNetPayout: settlement.RestaurantNetPayout,
         ShipperNetPayout: settlement.ShipperNetPayout,
         PlatformNetRevenue: settlement.PlatformNetRevenue,
+        ShipperCodDeductionAmount: settlement.ShipperCodDeductionAmount,
         PartnerWalletsCredited: settlement.PartnerWalletsCredited,
         SettledAt: new DateTimeOffset(DateTime.SpecifyKind(settlement.SettledAt, DateTimeKind.Utc)));
 }

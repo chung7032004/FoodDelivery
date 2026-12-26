@@ -22,7 +22,7 @@ import { ShipperOrder, ShipperProfile, ShipperStats, shipperService } from '@/se
 import { trackingService } from '@/services/tracking.service';
 import { CancelOrderModal } from '@/components/modals/CancelOrderModal';
 import { OrderChatModal } from '@/components/modals/OrderChatModal';
-import { ORDER_CHAT_CHANNEL } from '@/types';
+import { ORDER_CHAT_CHANNEL, type ShipperCodWalletStatusDto } from '@/types';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 const money = new Intl.NumberFormat('vi-VN', {
@@ -75,6 +75,7 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
 
   const [profile, setProfile] = useState<ShipperProfile | null>(null);
   const [stats, setStats] = useState<ShipperStats | null>(null);
+  const [codStatus, setCodStatus] = useState<ShipperCodWalletStatusDto | null>(null);
   const [orders, setOrders] = useState<ShipperOrder[]>([]);
   const [assignedCount, setAssignedCount] = useState(0);
   const [hasActiveOrder, setHasActiveOrder] = useState(false);
@@ -157,13 +158,15 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
       if (showLoading) setLoading(true);
       setError('');
       try {
-        const [profileData, statsData, assignedOrders] = await Promise.all([
+        const [profileData, statsData, assignedOrders, codData] = await Promise.all([
           shipperService.getProfile(),
           shipperService.getStats(),
           shipperService.getAssignedOrders(),
+          shipperService.getCodStatus().catch(() => null),
         ]);
         setProfile(profileData);
         setStats(statsData);
+        setCodStatus(codData);
         setAssignedCount(assignedOrders.length);
         setHasActiveOrder(assignedOrders.length > 0);
         const list =
@@ -360,6 +363,47 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
           tone="purple"
         />
       </div>
+
+      {codStatus && (
+        <div
+          className={`mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border px-5 py-4 shadow-sm ${
+            codStatus.isCodLocked
+              ? 'border-rose-200 bg-rose-50/90 text-rose-900'
+              : codStatus.currentCodDebt > 0
+                ? 'border-amber-200 bg-amber-50/80 text-amber-950'
+                : 'border-emerald-200/80 bg-white text-slate-900'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <span
+              className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                codStatus.isCodLocked
+                  ? 'bg-rose-100 text-rose-700'
+                  : codStatus.currentCodDebt > 0
+                    ? 'bg-amber-100 text-amber-700'
+                    : 'bg-emerald-100 text-emerald-700'
+              }`}
+            >
+              {codStatus.isCodLocked ? <AlertTriangle size={18} /> : <Wallet size={18} />}
+            </span>
+            <div>
+              <p className="text-sm font-bold">
+                Ví ký quỹ COD: {money.format(codStatus.walletBalance)}{' '}
+                <span className="ml-1 text-xs font-semibold opacity-80">
+                  (Hạn mức nhận COD còn lại: {money.format(codStatus.availableCodCapacity)})
+                </span>
+              </p>
+              <p className="mt-0.5 text-xs opacity-85">{codStatus.statusMessage}</p>
+            </div>
+          </div>
+          <Link
+            to="/account?tab=wallet"
+            className="shrink-0 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-xs transition hover:border-orange-300 hover:text-orange-700"
+          >
+            Xem sổ ví
+          </Link>
+        </div>
+      )}
 
       {canGoOnline && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 bg-white px-5 py-3.5 shadow-sm">

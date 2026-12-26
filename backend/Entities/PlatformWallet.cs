@@ -27,6 +27,12 @@ public class PlatformWallet
     /// <summary>Phí nền tảng cố định mỗi đơn hàng (VNĐ, mặc định 3.000đ).</summary>
     public decimal PlatformFeePerOrder { get; set; } = 3000m;
 
+    /// <summary>
+    /// Hạn mức nợ COD tối đa cho phép trên Ví Shipper (VNĐ, mặc định 200.000đ).
+    /// Đặt 0đ = bắt buộc Shipper phải nạp ký quỹ dương trước khi nhận đơn COD.
+    /// </summary>
+    public decimal ShipperCodCreditLimit { get; set; } = 200_000m;
+
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public Guid? UpdatedByAdminId { get; set; }
     public long RowVersion { get; set; }

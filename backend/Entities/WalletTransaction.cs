@@ -7,7 +7,10 @@ public enum WalletTransactionType
     TopUp = 2,
     Withdraw = 3,
     RestaurantPayout = 4,
-    ShipperPayout = 5
+    ShipperPayout = 5,
+    CodSettlementDeduction = 6,
+    CodDebtRepayment = 7,
+    WithdrawalRefund = 8
 }
 
 public class WalletTransaction

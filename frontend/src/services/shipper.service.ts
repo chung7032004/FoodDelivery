@@ -7,6 +7,7 @@ import type {
   ShipperStats,
   ShipperOrder,
   ShipperOrderDetail,
+  ShipperCodWalletStatusDto,
 } from '@/types';
 
 export type {
@@ -24,6 +25,7 @@ export const shipperService = {
   apply: async (request: ApplyShipperRequest) => (await api.post<ApiResult<string>>('/shipper/apply', request)).data,
   getProfile: async () => (await api.get<ShipperProfile>('/shipper/profile')).data,
   getStats: async () => (await api.get<{ data: ShipperStats }>('/shipper/dashboard')).data.data,
+  getCodStatus: async () => (await api.get<ApiResult<ShipperCodWalletStatusDto>>('/shipper/cod-status')).data.data ?? null,
   getAvailableOrders: async () => (await api.get<ShipperOrder[]>('/shipper/orders/available')).data,
   getAssignedOrders: async () => (await api.get<ShipperOrder[]>('/shipper/orders/assigned')).data,
   getCompletedOrders: async () => (await api.get<ShipperOrder[]>('/shipper/orders/completed')).data,

@@ -30,7 +30,7 @@ public sealed class StandardOrderSettlementCalculator : IOrderSettlementCalculat
 
         var restaurantRate = Math.Clamp(settings.RestaurantCommissionRate, 0m, 0.50m);
         var shipperRate = Math.Clamp(settings.ShipperCommissionRate, 0m, 0.50m);
-        var platformFee = Math.Max(0m, settings.PlatformFeePerOrder);
+        var platformFee = order.PlatformFee > 0m ? order.PlatformFee : Math.Max(0m, settings.PlatformFeePerOrder);
 
         var restaurantCommission = Math.Round(subtotal * restaurantRate, 0, MidpointRounding.AwayFromZero);
         var shipperCommission = Math.Round(shippingFee * shipperRate, 0, MidpointRounding.AwayFromZero);

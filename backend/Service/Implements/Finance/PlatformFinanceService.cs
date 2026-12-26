@@ -2,14 +2,15 @@ using FoodDelivery.Common;
 using FoodDelivery.DTOs.Finance;
 using FoodDelivery.Entities;
 using FoodDelivery.Repositories.Interfaces;
+using FoodDelivery.Service.Interfaces;
 using FoodDelivery.Service.Interfaces.IFinance;
 using Microsoft.EntityFrameworkCore;
 
 namespace FoodDelivery.Service.Implements.Finance;
 
 /// <summary>
-/// Dịch vụ quản trị Quỹ Nền tảng chung dành cho tất cả tài khoản Admin.
-/// Mọi thao tác đổi tỷ lệ hoa hồng hoặc rút quỹ đều lưu PerformedByAdminId để kiểm toán rõ ràng khi có nhiều Admin.
+/// Dịch vụ quản trị Quỹ Nền tảng chung và công nợ COD Shipper dành cho tất cả tài khoản Admin.
+/// Mọi thao tác đổi biểu phí, rút quỹ hoặc xác nhận thu nợ COD đều lưu PerformedByAdminId.
 /// </summary>
 public sealed class PlatformFinanceService : IPlatformFinanceService
 {
@@ -17,17 +18,20 @@ public sealed class PlatformFinanceService : IPlatformFinanceService
     private readonly IPlatformWalletRepository _platformWalletRepository;
     private readonly IOrderSettlementService _orderSettlementService;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IWalletService? _walletService;
 
     public PlatformFinanceService(
         FoodContext context,
         IPlatformWalletRepository platformWalletRepository,
         IOrderSettlementService orderSettlementService,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IWalletService? walletService = null)
     {
         _context = context;
         _platformWalletRepository = platformWalletRepository;
         _orderSettlementService = orderSettlementService;
         _unitOfWork = unitOfWork;
+        _walletService = walletService;
     }
 
     public async Task<Result<PlatformFinanceSummaryDto>> GetSummaryAsync(CancellationToken cancellationToken = default)
@@ -35,6 +39,18 @@ public sealed class PlatformFinanceService : IPlatformFinanceService
         var treasury = await _platformWalletRepository.GetOrCreateTreasuryAsync(cancellationToken);
         var aggregates = await _platformWalletRepository.GetSettlementAggregatesAsync(cancellationToken);
         var unsettledCompletedCount = await _platformWalletRepository.CountUnsettledCompletedOrdersAsync(cancellationToken);
+
+        var shipperBalances = await _context.Shippers
+            .AsNoTracking()
+            .Where(s => s.Status == ShipperStatus.Approved)
+            .Select(s => _context.Wallets
+                .Where(w => w.UserId == s.UserId)
+                .Select(w => (decimal?)w.Balance)
+                .FirstOrDefault() ?? 0m)
+            .ToListAsync(cancellationToken);
+
+        var debtShippers = shipperBalances.Where(b => b < 0m).ToList();
+        var totalShipperCodDebt = debtShippers.Sum(b => -b);
 
         string? updatedByAdminName = null;
         if (treasury.UpdatedByAdminId.HasValue)
@@ -64,6 +80,9 @@ public sealed class PlatformFinanceService : IPlatformFinanceService
             RestaurantCommissionRate: treasury.RestaurantCommissionRate,
             ShipperCommissionRate: treasury.ShipperCommissionRate,
             PlatformFeePerOrder: treasury.PlatformFeePerOrder,
+            ShipperCodCreditLimit: treasury.ShipperCodCreditLimit,
+            TotalShipperCodDebt: totalShipperCodDebt,
+            DebtShipperCount: debtShippers.Count,
             UpdatedAt: new DateTimeOffset(DateTime.SpecifyKind(treasury.UpdatedAt, DateTimeKind.Utc)),
             UpdatedByAdminId: treasury.UpdatedByAdminId,
             UpdatedByAdminName: updatedByAdminName));
@@ -147,10 +166,19 @@ public sealed class PlatformFinanceService : IPlatformFinanceService
                 "INVALID_PLATFORM_FEE",
                 "Phí nền tảng mỗi đơn phải nằm trong khoảng 0đ đến 100.000đ.");
 
+        if (request.ShipperCodCreditLimit.HasValue && request.ShipperCodCreditLimit.Value is < 0m or > 50_000_000m)
+            return HttpErrors.BadRequest<PlatformFinanceSummaryDto>(
+                "INVALID_COD_CREDIT_LIMIT",
+                "Hạn mức nợ COD của shipper phải nằm trong khoảng 0đ đến 50.000.000đ.");
+
         var treasury = await _platformWalletRepository.GetOrCreateTreasuryAsync(cancellationToken);
         treasury.RestaurantCommissionRate = Math.Round(request.RestaurantCommissionRate, 4);
         treasury.ShipperCommissionRate = Math.Round(request.ShipperCommissionRate, 4);
         treasury.PlatformFeePerOrder = Math.Round(request.PlatformFeePerOrder, 0, MidpointRounding.AwayFromZero);
+        if (request.ShipperCodCreditLimit.HasValue)
+        {
+            treasury.ShipperCodCreditLimit = Math.Round(request.ShipperCodCreditLimit.Value, 0, MidpointRounding.AwayFromZero);
+        }
         treasury.UpdatedAt = DateTime.UtcNow;
         treasury.UpdatedByAdminId = adminUserId;
         treasury.RowVersion++;
@@ -250,5 +278,130 @@ public sealed class PlatformFinanceService : IPlatformFinanceService
             SettledCount: settledCount,
             SkippedCount: skippedCount,
             AddedPlatformNetRevenue: addedNetRevenue));
+    }
+
+    public async Task<Result<List<ShipperCodDebtItemDto>>> GetShipperCodDebtsAsync(
+        bool onlyDebtors = false,
+        CancellationToken cancellationToken = default)
+    {
+        var treasury = await _platformWalletRepository.GetOrCreateTreasuryAsync(cancellationToken);
+        var creditLimit = Math.Max(0m, treasury.ShipperCodCreditLimit);
+
+        var shippers = await _context.Shippers
+            .AsNoTracking()
+            .Include(s => s.User)
+            .Where(s => s.Status == ShipperStatus.Approved)
+            .Select(s => new
+            {
+                s.Id,
+                s.UserId,
+                FullName = s.User.FullName,
+                Phone = s.User.Phone,
+                s.VehiclePlate,
+                s.IsActive,
+                s.IsAvailable,
+                s.TotalDeliveredOrders,
+                Balance = _context.Wallets
+                    .Where(w => w.UserId == s.UserId)
+                    .Select(w => (decimal?)w.Balance)
+                    .FirstOrDefault() ?? 0m
+            })
+            .ToListAsync(cancellationToken);
+
+        var items = shippers
+            .Select(s =>
+            {
+                var currentDebt = s.Balance < 0m ? -s.Balance : 0m;
+                var availableCapacity = Math.Max(0m, s.Balance + creditLimit);
+                var isLocked = availableCapacity <= 0m;
+                return new ShipperCodDebtItemDto(
+                    ShipperId: s.Id,
+                    UserId: s.UserId,
+                    FullName: s.FullName,
+                    Phone: s.Phone,
+                    VehiclePlate: s.VehiclePlate,
+                    IsActive: s.IsActive,
+                    IsAvailable: s.IsAvailable,
+                    TotalDeliveredOrders: s.TotalDeliveredOrders,
+                    WalletBalance: s.Balance,
+                    CurrentCodDebt: currentDebt,
+                    CodCreditLimit: creditLimit,
+                    AvailableCodCapacity: availableCapacity,
+                    IsCodLocked: isLocked);
+            })
+            .Where(item => !onlyDebtors || item.CurrentCodDebt > 0m)
+            .OrderByDescending(item => item.CurrentCodDebt)
+            .ThenBy(item => item.WalletBalance)
+            .ToList();
+
+        return Result<List<ShipperCodDebtItemDto>>.Success(items);
+    }
+
+    public async Task<Result<ShipperCodDebtItemDto>> SettleShipperCodDebtAsync(
+        Guid adminUserId,
+        Guid shipperId,
+        SettleShipperCodDebtRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (_walletService is null)
+            return HttpErrors.InternalServerError<ShipperCodDebtItemDto>("WALLET_SERVICE_UNAVAILABLE", "Dịch vụ ví không khả dụng.");
+
+        if (request.Amount <= 0m)
+            return HttpErrors.BadRequest<ShipperCodDebtItemDto>("INVALID_REPAYMENT_AMOUNT", "Số tiền nộp bù COD phải lớn hơn 0.");
+
+        var description = request.Description?.Trim() ?? string.Empty;
+        if (description.Length < 5 || description.Length > 400)
+            return HttpErrors.BadRequest<ShipperCodDebtItemDto>(
+                "INVALID_REPAYMENT_DESCRIPTION",
+                "Vui lòng nhập nội dung / mã biên nhận thu tiền COD (từ 5 đến 400 ký tự).");
+
+        var shipper = await _context.Shippers
+            .AsNoTracking()
+            .Include(s => s.User)
+            .FirstOrDefaultAsync(s => s.Id == shipperId, cancellationToken);
+
+        if (shipper is null)
+            return HttpErrors.NotFound<ShipperCodDebtItemDto>("SHIPPER_NOT_FOUND", "Không tìm thấy hồ sơ shipper.");
+
+        var adminName = await _context.Users
+            .AsNoTracking()
+            .Where(u => u.Id == adminUserId)
+            .Select(u => u.FullName)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var note = $"[Admin {adminName ?? adminUserId.ToString()[..8]}] Nộp bù công nợ/ký quỹ COD: {description}";
+        await _walletService.CreditAsync(
+            shipper.UserId,
+            request.Amount,
+            WalletTransactionType.CodDebtRepayment,
+            null,
+            note,
+            cancellationToken);
+
+        var treasury = await _platformWalletRepository.GetOrCreateTreasuryAsync(cancellationToken);
+        var creditLimit = Math.Max(0m, treasury.ShipperCodCreditLimit);
+        var updatedBalance = await _context.Wallets
+            .AsNoTracking()
+            .Where(w => w.UserId == shipper.UserId)
+            .Select(w => (decimal?)w.Balance)
+            .FirstOrDefaultAsync(cancellationToken) ?? 0m;
+
+        var currentDebt = updatedBalance < 0m ? -updatedBalance : 0m;
+        var availableCapacity = Math.Max(0m, updatedBalance + creditLimit);
+
+        return Result<ShipperCodDebtItemDto>.Success(new ShipperCodDebtItemDto(
+            ShipperId: shipper.Id,
+            UserId: shipper.UserId,
+            FullName: shipper.User.FullName,
+            Phone: shipper.User.Phone,
+            VehiclePlate: shipper.VehiclePlate,
+            IsActive: shipper.IsActive,
+            IsAvailable: shipper.IsAvailable,
+            TotalDeliveredOrders: shipper.TotalDeliveredOrders,
+            WalletBalance: updatedBalance,
+            CurrentCodDebt: currentDebt,
+            CodCreditLimit: creditLimit,
+            AvailableCodCapacity: availableCapacity,
+            IsCodLocked: availableCapacity <= 0m));
     }
 }

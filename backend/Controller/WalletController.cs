@@ -1,5 +1,7 @@
+using FoodDelivery.DTOs.Wallet;
 using FoodDelivery.Extensions;
 using FoodDelivery.Service.Interfaces;
+using FoodDelivery.Service.Interfaces.IFinance;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PermissionConstants = FoodDelivery.Constants.Permissions;
@@ -12,10 +14,17 @@ namespace FoodDelivery.Controller;
 public sealed class WalletController : ControllerBase
 {
     private readonly IWalletService _walletService;
+    private readonly IWalletTopUpService _walletTopUpService;
+    private readonly IWithdrawalService _withdrawalService;
 
-    public WalletController(IWalletService walletService)
+    public WalletController(
+        IWalletService walletService,
+        IWalletTopUpService walletTopUpService,
+        IWithdrawalService withdrawalService)
     {
         _walletService = walletService;
+        _walletTopUpService = walletTopUpService;
+        _withdrawalService = withdrawalService;
     }
 
     /// <summary>Gets the authenticated user's wallet balance.</summary>
@@ -44,4 +53,38 @@ public sealed class WalletController : ControllerBase
             cancellationToken);
         return Ok(result);
     }
+
+    /// <summary>Creates a wallet top-up request (VNPay or BankTransfer).</summary>
+    [HttpPost("topups")]
+    [HasPermission(PermissionConstants.Wallet.View)]
+    public async Task<IActionResult> CreateTopUp(
+        [FromBody] CreateWalletTopUpRequest request,
+        CancellationToken cancellationToken)
+        => (await _walletTopUpService.CreateTopUpAsync(User.GetUserId(), request, HttpContext, cancellationToken)).ToActionResult();
+
+    /// <summary>Gets the authenticated user's wallet top-up history.</summary>
+    [HttpGet("topups")]
+    [HasPermission(PermissionConstants.Wallet.View)]
+    public async Task<IActionResult> GetMyTopUps(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default)
+        => (await _walletTopUpService.GetUserTopUpsAsync(User.GetUserId(), page, pageSize, cancellationToken)).ToActionResult();
+
+    /// <summary>Creates a withdrawal request (immediately reserves/debits wallet balance pending Admin transfer).</summary>
+    [HttpPost("withdrawals")]
+    [HasPermission(PermissionConstants.Wallet.View)]
+    public async Task<IActionResult> CreateWithdrawal(
+        [FromBody] CreateWithdrawalRequestDto request,
+        CancellationToken cancellationToken)
+        => (await _withdrawalService.CreateWithdrawalAsync(User.GetUserId(), request, cancellationToken)).ToActionResult();
+
+    /// <summary>Gets the authenticated user's withdrawal request history.</summary>
+    [HttpGet("withdrawals")]
+    [HasPermission(PermissionConstants.Wallet.View)]
+    public async Task<IActionResult> GetMyWithdrawals(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default)
+        => (await _withdrawalService.GetUserWithdrawalsAsync(User.GetUserId(), page, pageSize, cancellationToken)).ToActionResult();
 }

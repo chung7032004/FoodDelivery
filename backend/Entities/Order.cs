@@ -15,7 +15,8 @@ namespace FoodDelivery.Entities
         public decimal FoodDiscountAmount { get; set; }
         public decimal ShippingDiscountAmount { get; set; }
         public decimal TotalAmount {get; set;}
-        public decimal ShippingFee {get; set;} 
+        public decimal ShippingFee {get; set;}
+        public decimal PlatformFee { get; set; }
         public Guid? VoucherId { get; set; }
         public string? VoucherCode { get; set; }
         public virtual Voucher? Voucher { get; set; }

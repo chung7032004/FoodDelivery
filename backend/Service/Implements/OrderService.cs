@@ -38,6 +38,7 @@ public class OrderService :IOrderService
     private readonly IOrderChatService? _orderChatService;
     private readonly IProductModifierResolver? _modifierResolver;
     private readonly IOrderSettlementService? _orderSettlementService;
+    private readonly IPlatformWalletRepository? _platformWalletRepository;
     private readonly IUnitOfWork _unitOfWork;
     public OrderService (
         IProductRepository productRepo,
@@ -60,7 +61,8 @@ public class OrderService :IOrderService
         IOrderAutomationService? orderAutomationService = null,
         IOrderChatService? orderChatService = null,
         IProductModifierResolver? modifierResolver = null,
-        IOrderSettlementService? orderSettlementService = null)
+        IOrderSettlementService? orderSettlementService = null,
+        IPlatformWalletRepository? platformWalletRepository = null)
     {
         _productRepository = productRepo;
         _orderRepository = orderRepo;
@@ -83,6 +85,16 @@ public class OrderService :IOrderService
         _orderChatService = orderChatService;
         _modifierResolver = modifierResolver;
         _orderSettlementService = orderSettlementService;
+        _platformWalletRepository = platformWalletRepository;
+    }
+
+    private async Task<decimal> GetCurrentPlatformFeeAsync()
+    {
+        if (_platformWalletRepository is null)
+            return 0m;
+
+        var treasury = await _platformWalletRepository.GetOrCreateTreasuryAsync();
+        return Math.Max(0m, treasury.PlatformFeePerOrder);
     }
 
     private async Task NotifyRestaurantUsersAsync(Guid restaurantId, NotificationRequest request)
@@ -626,9 +638,11 @@ public class OrderService :IOrderService
             return HttpErrors.BadRequest<ShippingFeeResponseDto>(est.ErrorCode ?? "SHIPPING_FEE_ERROR", est.Message ?? "Lỗi khi tính phí vận chuyển");
         if (est.Data == null)
             return HttpErrors.InternalServerError<ShippingFeeResponseDto>("SHIPPING_FEE_ERROR", "Không nhận được dữ liệu phí vận chuyển");
+        var platformFee = await GetCurrentPlatformFeeAsync();
         return Result<ShippingFeeResponseDto>.Success(new ShippingFeeResponseDto
         {
             ShippingFee = est.Data.Fee,
+            PlatformFee = platformFee,
             Distance = est.Data.Route.DistanceKm,
             EstimatedMinutes = est.Data.Route.DurationMinutes
         });
@@ -686,6 +700,7 @@ public class OrderService :IOrderService
         var estimatedDeliveryTime = DateTime.UtcNow.AddMinutes(
             est.Data.Route.DurationMinutes + 10 + Math.Max(0, items.Count - 1) * 2);
 
+        var platformFee = await GetCurrentPlatformFeeAsync();
         var order = new Order()
         {
             CustomerId = customerId,
@@ -693,7 +708,8 @@ public class OrderService :IOrderService
             RestaurantId = restaurantId,
             Subtotal = subtotal,
             ShippingFee = est.Data.Fee,
-            TotalAmount = subtotal + est.Data.Fee,
+            PlatformFee = platformFee,
+            TotalAmount = subtotal + est.Data.Fee + platformFee,
             CreatedAt = DateTime.UtcNow,
             OrderCode = GenerateOrderCode(),
             ReceiverName = address.ReceiverName,
@@ -786,7 +802,7 @@ public class OrderService :IOrderService
             order.ShippingDiscountAmount = applied.Data.ShippingDiscountAmount;
             order.TotalAmount = Math.Max(
                 0m,
-                (order.Subtotal - order.FoodDiscountAmount) + (order.ShippingFee - order.ShippingDiscountAmount));
+                (order.Subtotal - order.FoodDiscountAmount) + (order.ShippingFee - order.ShippingDiscountAmount) + order.PlatformFee);
         }
 
         if (gateway.RequiresTransaction)
@@ -864,6 +880,7 @@ public class OrderService :IOrderService
             VoucherCode = order.VoucherCode,
             TotalAmount = order.TotalAmount,
             ShippingFee = order.ShippingFee,
+            PlatformFee = order.PlatformFee,
             EstimatedDeliveryTime = estimatedDeliveryTime,
             PaymentUrl = paymentUrl
         });
@@ -919,7 +936,8 @@ public class OrderService :IOrderService
                 ShippingAddress  = order.ShippingAddress,
                 ReceiverName  = order.ReceiverName,
                 ReceiverPhone  = order.ReceiverPhone,
-                ShippingFee = order.ShippingFee, 
+                ShippingFee = order.ShippingFee,
+                PlatformFee = order.PlatformFee,
                 EstimatedDeliveryTime  = order.OrderDetail.EstimatedDeliveryTime,
                 ActualDeliveryTime = order.OrderDetail.ActualDeliveryTime,
                 PaymentMethod = order.OrderDetail.PaymentMethod,
@@ -1088,7 +1106,7 @@ public class OrderService :IOrderService
                 await _voucherService.RecalculateForOrderAsync(order);
             order.TotalAmount = Math.Max(
                 0m,
-                (order.Subtotal - order.FoodDiscountAmount) + (order.ShippingFee - order.ShippingDiscountAmount));
+                (order.Subtotal - order.FoodDiscountAmount) + (order.ShippingFee - order.ShippingDiscountAmount) + order.PlatformFee);
 
             var proposalResult = await ApplyTransitionAsync(
                 order,
