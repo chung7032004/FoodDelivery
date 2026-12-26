@@ -24,6 +24,9 @@ export interface PlatformFinanceSummaryDto {
   restaurantCommissionRate: number;
   shipperCommissionRate: number;
   platformFeePerOrder: number;
+  shipperCodCreditLimit: number;
+  totalShipperCodDebt: number;
+  debtShipperCount: number;
   updatedAt: string;
   updatedByAdminId: string | null;
   updatedByAdminName: string | null;
@@ -62,6 +65,7 @@ export interface OrderSettlementDto {
   restaurantNetPayout: number;
   shipperNetPayout: number;
   platformNetRevenue: number;
+  shipperCodDeductionAmount: number;
   partnerWalletsCredited: boolean;
   settledAt: string;
 }
@@ -70,6 +74,7 @@ export interface UpdatePlatformFinanceSettingsRequest {
   restaurantCommissionRate: number;
   shipperCommissionRate: number;
   platformFeePerOrder: number;
+  shipperCodCreditLimit?: number;
 }
 
 export interface PlatformWalletWithdrawRequest {
@@ -81,4 +86,34 @@ export interface BackfillSettlementsResponseDto {
   settledCount: number;
   skippedCount: number;
   addedPlatformNetRevenue: number;
+}
+
+export interface ShipperCodDebtItemDto {
+  shipperId: string;
+  userId: string;
+  fullName: string;
+  phone: string;
+  vehiclePlate: string;
+  isActive: boolean;
+  isAvailable: boolean;
+  totalDeliveredOrders: number;
+  walletBalance: number;
+  currentCodDebt: number;
+  codCreditLimit: number;
+  availableCodCapacity: number;
+  isCodLocked: boolean;
+}
+
+export interface SettleShipperCodDebtRequest {
+  amount: number;
+  description: string;
+}
+
+export interface ShipperCodWalletStatusDto {
+  walletBalance: number;
+  codCreditLimit: number;
+  currentCodDebt: number;
+  availableCodCapacity: number;
+  isCodLocked: boolean;
+  statusMessage: string;
 }
