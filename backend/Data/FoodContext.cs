@@ -35,6 +35,8 @@ public class FoodContext : DbContext
     public DbSet<UserRoleAppeal> UserRoleAppeals { get; set; }
     public DbSet<Wallet> Wallets { get; set; }
     public DbSet<WalletTransaction> WalletTransactions { get; set; }
+    public DbSet<WalletTopUp> WalletTopUps { get; set; }
+    public DbSet<WithdrawalRequest> WithdrawalRequests { get; set; }
     public DbSet<PlatformWallet> PlatformWallets { get; set; }
     public DbSet<PlatformTransaction> PlatformTransactions { get; set; }
     public DbSet<OrderSettlement> OrderSettlements { get; set; }
@@ -162,6 +164,9 @@ public class FoodContext : DbContext
         modelBuilder.Entity<Order>()
             .HasIndex(o => o.OrderCode)
             .IsUnique();
+        modelBuilder.Entity<Order>()
+            .Property(o => o.PlatformFee)
+            .HasPrecision(18, 2);
         modelBuilder.Entity<OrderItem>()
             .HasOne(o=>o.Review)
             .WithOne(r=>r.OrderItem)
@@ -339,6 +344,7 @@ public class FoodContext : DbContext
             entity.Property(w => w.RestaurantCommissionRate).HasPrecision(5, 4);
             entity.Property(w => w.ShipperCommissionRate).HasPrecision(5, 4);
             entity.Property(w => w.PlatformFeePerOrder).HasPrecision(18, 2);
+            entity.Property(w => w.ShipperCodCreditLimit).HasPrecision(18, 2);
             entity.Property(w => w.RowVersion).IsConcurrencyToken();
             entity.HasData(new PlatformWallet
             {
@@ -353,6 +359,7 @@ public class FoodContext : DbContext
                 RestaurantCommissionRate = 0.20m,
                 ShipperCommissionRate = 0.20m,
                 PlatformFeePerOrder = 3000m,
+                ShipperCodCreditLimit = 200_000m,
                 UpdatedAt = PermissionSeedTimestamp,
                 UpdatedByAdminId = null,
                 RowVersion = 0
@@ -404,6 +411,52 @@ public class FoodContext : DbContext
             entity.Property(s => s.RestaurantNetPayout).HasPrecision(18, 2);
             entity.Property(s => s.ShipperNetPayout).HasPrecision(18, 2);
             entity.Property(s => s.PlatformNetRevenue).HasPrecision(18, 2);
+            entity.Property(s => s.ShipperCodDeductionAmount).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<WalletTopUp>(entity =>
+        {
+            entity.HasOne(t => t.User)
+                .WithMany()
+                .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(t => t.ReviewedByAdmin)
+                .WithMany()
+                .HasForeignKey(t => t.ReviewedByAdminId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(t => t.ReferenceCode).IsUnique();
+            entity.HasIndex(t => new { t.UserId, t.CreatedAt });
+            entity.HasIndex(t => new { t.Status, t.CreatedAt });
+            entity.Property(t => t.ReferenceCode).HasMaxLength(64);
+            entity.Property(t => t.Amount).HasPrecision(18, 2);
+            entity.Property(t => t.Method).HasConversion<int>();
+            entity.Property(t => t.Status).HasConversion<int>();
+            entity.Property(t => t.Note).HasMaxLength(300);
+            entity.Property(t => t.GatewayTransactionNo).HasMaxLength(120);
+        });
+
+        modelBuilder.Entity<WithdrawalRequest>(entity =>
+        {
+            entity.HasOne(w => w.User)
+                .WithMany()
+                .HasForeignKey(w => w.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(w => w.ReviewedByAdmin)
+                .WithMany()
+                .HasForeignKey(w => w.ReviewedByAdminId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(w => w.RequestCode).IsUnique();
+            entity.HasIndex(w => new { w.UserId, w.CreatedAt });
+            entity.HasIndex(w => new { w.Status, w.CreatedAt });
+            entity.Property(w => w.RequestCode).HasMaxLength(64);
+            entity.Property(w => w.Amount).HasPrecision(18, 2);
+            entity.Property(w => w.BankName).HasMaxLength(120);
+            entity.Property(w => w.BankAccountNumber).HasMaxLength(64);
+            entity.Property(w => w.BankAccountHolder).HasMaxLength(120);
+            entity.Property(w => w.Status).HasConversion<int>();
+            entity.Property(w => w.UserNote).HasMaxLength(300);
+            entity.Property(w => w.AdminNote).HasMaxLength(400);
+            entity.Property(w => w.BankTransferReference).HasMaxLength(120);
         });
 
         modelBuilder.Entity<OrderDetail>(entity =>

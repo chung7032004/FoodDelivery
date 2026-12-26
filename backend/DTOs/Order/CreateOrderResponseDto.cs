@@ -11,6 +11,7 @@ public class CreateOrderResponseDto
     public string? VoucherCode { get; set; }
     public decimal TotalAmount { get; set; }
     public decimal ShippingFee {get; set;}
+    public decimal PlatformFee { get; set; }
     public DateTime EstimatedDeliveryTime {get; set;}
     public string? PaymentUrl { get; set; }
 }

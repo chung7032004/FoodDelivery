@@ -52,6 +52,41 @@ public class VnPayService : IVnPayService
         return vnpay.CreateRequestUrl(_options.BaseUrl, _options.HashSecret);
     }
 
+    public string CreateTopUpPaymentUrl(WalletTopUp topUp, HttpContext httpContext)
+    {
+        if (string.IsNullOrWhiteSpace(_options.TmnCode)
+            || string.IsNullOrWhiteSpace(_options.HashSecret)
+            || string.IsNullOrWhiteSpace(_options.BaseUrl)
+            || string.IsNullOrWhiteSpace(_options.ReturnUrl))
+        {
+            throw new InvalidOperationException(
+                "VNPay must be configured using Vnpay__TmnCode, Vnpay__HashSecret, Vnpay__BaseUrl, and Vnpay__ReturnUrl.");
+        }
+        if (topUp.Status != WalletTopUpStatus.Pending)
+            throw new InvalidOperationException("Only pending wallet top-ups can create a VNPay payment URL.");
+        if (topUp.Amount <= 0 || decimal.Truncate(topUp.Amount * 100m) != topUp.Amount * 100m)
+            throw new InvalidOperationException("VNPay top-up amount must be a positive whole number of VND.");
+
+        var vnpay = new VnPayLibrary();
+        var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+        if (clientIp == "::1") clientIp = "127.0.0.1";
+
+        vnpay.AddRequestData("vnp_Version", _options.Version);
+        vnpay.AddRequestData("vnp_Command", _options.Command);
+        vnpay.AddRequestData("vnp_TmnCode", _options.TmnCode);
+        vnpay.AddRequestData("vnp_Amount", ((long)(topUp.Amount * 100m)).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        vnpay.AddRequestData("vnp_CreateDate", DateTime.UtcNow.AddHours(7).ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture));
+        vnpay.AddRequestData("vnp_CurrCode", _options.CurrCode);
+        vnpay.AddRequestData("vnp_IpAddr", clientIp);
+        vnpay.AddRequestData("vnp_Locale", _options.Locale);
+        vnpay.AddRequestData("vnp_OrderInfo", $"Nap tien vi EatRush {topUp.ReferenceCode}");
+        vnpay.AddRequestData("vnp_OrderType", "other");
+        vnpay.AddRequestData("vnp_ReturnUrl", _options.ReturnUrl);
+        vnpay.AddRequestData("vnp_TxnRef", topUp.Id.ToString());
+
+        return vnpay.CreateRequestUrl(_options.BaseUrl, _options.HashSecret);
+    }
+
     public bool ValidateCallback(IQueryCollection query)
     {
         var vnpay = new VnPayLibrary();
