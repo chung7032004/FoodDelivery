@@ -27,6 +27,7 @@ public class OrderSettlement
     public decimal RestaurantNetPayout { get; set; }
     public decimal ShipperNetPayout { get; set; }
     public decimal PlatformNetRevenue { get; set; }
+    public decimal ShipperCodDeductionAmount { get; set; }
 
     public bool PartnerWalletsCredited { get; set; }
     public DateTime SettledAt { get; set; } = DateTime.UtcNow;

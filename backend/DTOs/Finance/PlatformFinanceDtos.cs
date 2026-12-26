@@ -20,6 +20,9 @@ public sealed record PlatformFinanceSummaryDto(
     decimal RestaurantCommissionRate,
     decimal ShipperCommissionRate,
     decimal PlatformFeePerOrder,
+    decimal ShipperCodCreditLimit,
+    decimal TotalShipperCodDebt,
+    int DebtShipperCount,
     DateTimeOffset UpdatedAt,
     Guid? UpdatedByAdminId,
     string? UpdatedByAdminName);
@@ -56,6 +59,7 @@ public sealed record OrderSettlementDto(
     decimal RestaurantNetPayout,
     decimal ShipperNetPayout,
     decimal PlatformNetRevenue,
+    decimal ShipperCodDeductionAmount,
     bool PartnerWalletsCredited,
     DateTimeOffset SettledAt);
 
@@ -64,6 +68,7 @@ public sealed class UpdatePlatformFinanceSettingsRequest
     public decimal RestaurantCommissionRate { get; set; }
     public decimal ShipperCommissionRate { get; set; }
     public decimal PlatformFeePerOrder { get; set; }
+    public decimal? ShipperCodCreditLimit { get; set; }
 }
 
 public sealed class PlatformWalletWithdrawRequest
@@ -90,3 +95,36 @@ public sealed record OrderSettlementCalculation(
     decimal RestaurantNetPayout,
     decimal ShipperNetPayout,
     decimal PlatformNetRevenue);
+
+public sealed record PartnerSettlementOutcome(
+    bool PartnerWalletsCredited,
+    decimal ShipperCodDeductionAmount);
+
+public sealed record ShipperCodDebtItemDto(
+    Guid ShipperId,
+    Guid UserId,
+    string FullName,
+    string Phone,
+    string VehiclePlate,
+    bool IsActive,
+    bool IsAvailable,
+    int TotalDeliveredOrders,
+    decimal WalletBalance,
+    decimal CurrentCodDebt,
+    decimal CodCreditLimit,
+    decimal AvailableCodCapacity,
+    bool IsCodLocked);
+
+public sealed class SettleShipperCodDebtRequest
+{
+    public decimal Amount { get; set; }
+    public string Description { get; set; } = string.Empty;
+}
+
+public sealed record ShipperCodWalletStatusDto(
+    decimal WalletBalance,
+    decimal CodCreditLimit,
+    decimal CurrentCodDebt,
+    decimal AvailableCodCapacity,
+    bool IsCodLocked,
+    string StatusMessage);

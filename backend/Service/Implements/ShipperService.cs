@@ -26,6 +26,7 @@ namespace FoodDelivery.Service.Implements
         private readonly IOrderChatService? _orderChatService;
         private readonly IPermissionService? _permissionService;
         private readonly IOrderSettlementService? _orderSettlementService;
+        private readonly IShipperCodPolicyService? _shipperCodPolicyService;
 
         public ShipperService(
             IShipperRepository shipperRepository,
@@ -39,7 +40,8 @@ namespace FoodDelivery.Service.Implements
             IOrderAutomationService? orderAutomationService = null,
             IOrderChatService? orderChatService = null,
             IPermissionService? permissionService = null,
-            IOrderSettlementService? orderSettlementService = null)
+            IOrderSettlementService? orderSettlementService = null,
+            IShipperCodPolicyService? shipperCodPolicyService = null)
         {
             _shipperRepository = shipperRepository;
             _roleRepository = roleRepository;
@@ -53,6 +55,7 @@ namespace FoodDelivery.Service.Implements
             _orderChatService = orderChatService;
             _permissionService = permissionService;
             _orderSettlementService = orderSettlementService;
+            _shipperCodPolicyService = shipperCodPolicyService;
         }
 
         private async Task CreateRequiredNotificationAsync(Guid userId, NotificationRequest request)
@@ -472,6 +475,16 @@ namespace FoodDelivery.Service.Implements
                 return HttpErrors.Forbidden(
                     "SHIPPER_CANNOT_ACCEPT_OWN_ORDER",
                     "Bạn không thể nhận giao đơn hàng do chính mình đặt.");
+
+            if (orderDetail.Order is not null && _shipperCodPolicyService is not null)
+            {
+                var codEligibility = await _shipperCodPolicyService.ValidateCanAcceptOrderAsync(
+                    shipper.UserId,
+                    orderDetail.Order,
+                    orderDetail);
+                if (!codEligibility.IsSuccess)
+                    return codEligibility;
+            }
 
             await using var transaction = await _unitOfWork.BeginTransactionAsync();
             var assignedAt = DateTime.UtcNow;

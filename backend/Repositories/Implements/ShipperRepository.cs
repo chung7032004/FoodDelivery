@@ -275,12 +275,36 @@ namespace FoodDelivery.Repositories.Implements
             DateTime utcNow,
             CancellationToken cancellationToken = default)
         {
-            var customerId = await _context.Orders
+            var orderInfo = await _context.Orders
+                .AsNoTracking()
                 .Where(order => order.Id == orderId)
-                .Select(order => (Guid?)order.CustomerId)
+                .Select(order => new
+                {
+                    order.CustomerId,
+                    order.TotalAmount,
+                    order.ShippingFee,
+                    PaymentMethod = order.OrderDetail != null ? order.OrderDetail.PaymentMethod : PaymentMethod.Cash
+                })
                 .FirstOrDefaultAsync(cancellationToken);
-            if (customerId is null)
+            if (orderInfo is null)
                 return null;
+
+            decimal? requiredMinBalanceForCod = null;
+            if (orderInfo.PaymentMethod == PaymentMethod.Cash)
+            {
+                var treasury = await _context.PlatformWallets
+                    .AsNoTracking()
+                    .Where(w => w.Code == PlatformWallet.SystemWalletCode)
+                    .Select(w => new { w.ShipperCodCreditLimit, w.ShipperCommissionRate })
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                var creditLimit = Math.Max(0m, treasury?.ShipperCodCreditLimit ?? 200_000m);
+                var shipperCommissionRate = Math.Clamp(treasury?.ShipperCommissionRate ?? 0.20m, 0m, 0.50m);
+                var shipperCommission = Math.Round(orderInfo.ShippingFee * shipperCommissionRate, 0, MidpointRounding.AwayFromZero);
+                var shipperNet = Math.Max(0m, orderInfo.ShippingFee - shipperCommission);
+                var expectedCodDeduction = Math.Max(0m, orderInfo.TotalAmount - shipperNet);
+                requiredMinBalanceForCod = expectedCodDeduction - creditLimit;
+            }
 
             var restaurantCoords = await _context.Restaurants
                 .AsNoTracking()
@@ -290,7 +314,7 @@ namespace FoodDelivery.Repositories.Implements
 
             var candidates = await _context.Shippers
                 .AsNoTracking()
-                .Where(shipper => shipper.UserId != customerId.Value
+                .Where(shipper => shipper.UserId != orderInfo.CustomerId
                     && shipper.Status == ShipperStatus.Approved
                     && shipper.IsActive
                     && shipper.IsAvailable
@@ -312,9 +336,20 @@ namespace FoodDelivery.Repositories.Implements
                     shipper.CurrentLatitude,
                     shipper.CurrentLongitude,
                     shipper.TotalDeliveredOrders,
-                    LastActivity = shipper.UpdatedAt ?? shipper.CreatedAt
+                    LastActivity = shipper.UpdatedAt ?? shipper.CreatedAt,
+                    WalletBalance = _context.Wallets
+                        .Where(w => w.UserId == shipper.UserId)
+                        .Select(w => (decimal?)w.Balance)
+                        .FirstOrDefault() ?? 0m
                 })
                 .ToListAsync(cancellationToken);
+
+            if (requiredMinBalanceForCod.HasValue)
+            {
+                candidates = candidates
+                    .Where(c => c.WalletBalance >= requiredMinBalanceForCod.Value)
+                    .ToList();
+            }
 
             if (candidates.Count == 0)
                 return null;

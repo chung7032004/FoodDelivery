@@ -67,7 +67,7 @@ public sealed class WalletService : IWalletService
         Guid? orderId,
         string description,
         CancellationToken cancellationToken = default) =>
-        ChangeBalanceAsync(userId, amount, type, orderId, description, credit: true, cancellationToken);
+        ChangeBalanceAsync(userId, amount, type, orderId, description, credit: true, allowNegative: false, cancellationToken);
 
     public Task DebitAsync(
         Guid userId,
@@ -76,7 +76,21 @@ public sealed class WalletService : IWalletService
         Guid? orderId,
         string description,
         CancellationToken cancellationToken = default) =>
-        ChangeBalanceAsync(userId, amount, type, orderId, description, credit: false, cancellationToken);
+        ChangeBalanceAsync(userId, amount, type, orderId, description, credit: false, allowNegative: false, cancellationToken);
+
+    public Task DebitAllowNegativeAsync(
+        Guid userId,
+        decimal amount,
+        WalletTransactionType type,
+        Guid? orderId,
+        string description,
+        CancellationToken cancellationToken = default)
+    {
+        if (type != WalletTransactionType.CodSettlementDeduction)
+            throw new ArgumentException("Only COD settlement deductions may push a wallet balance negative.", nameof(type));
+
+        return ChangeBalanceAsync(userId, amount, type, orderId, description, credit: false, allowNegative: true, cancellationToken);
+    }
 
     private async Task ChangeBalanceAsync(
         Guid userId,
@@ -85,6 +99,7 @@ public sealed class WalletService : IWalletService
         Guid? orderId,
         string description,
         bool credit,
+        bool allowNegative,
         CancellationToken cancellationToken)
     {
         if (amount <= 0)
@@ -96,7 +111,9 @@ public sealed class WalletService : IWalletService
         if (credit != (type is WalletTransactionType.OrderRefund
             or WalletTransactionType.TopUp
             or WalletTransactionType.RestaurantPayout
-            or WalletTransactionType.ShipperPayout))
+            or WalletTransactionType.ShipperPayout
+            or WalletTransactionType.CodDebtRepayment
+            or WalletTransactionType.WithdrawalRefund))
             throw new ArgumentException("Transaction type does not match the wallet balance direction.", nameof(type));
 
         await using var transaction = await _unitOfWork.BeginTransactionIfNotExistsAsync(cancellationToken);
@@ -117,7 +134,7 @@ public sealed class WalletService : IWalletService
             await _walletRepository.AddAsync(wallet, cancellationToken);
         }
 
-        if (!credit && wallet.Balance < amount)
+        if (!credit && !allowNegative && wallet.Balance < amount)
             throw new AppException("INSUFFICIENT_WALLET_BALANCE", "Số dư ví không đủ.", 409);
 
         wallet.Balance = credit ? wallet.Balance + amount : wallet.Balance - amount;

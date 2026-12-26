@@ -2,6 +2,7 @@ using FoodDelivery.DTOs.Shipper;
 using FoodDelivery.DTOs.Tracking;
 using FoodDelivery.Extensions;
 using FoodDelivery.Service.Interfaces;
+using FoodDelivery.Service.Interfaces.IFinance;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PermissionConstants = FoodDelivery.Constants.Permissions;
@@ -16,15 +17,18 @@ namespace FoodDelivery.Controllers
         private readonly IShipperService _shipperService;
         private readonly IOrderTrackingService _trackingService;
         private readonly IOrderAutomationService _automationService;
+        private readonly IShipperCodPolicyService _codPolicyService;
 
         public ShipperController(
             IShipperService service,
             IOrderTrackingService trackingService,
-            IOrderAutomationService automationService)
+            IOrderAutomationService automationService,
+            IShipperCodPolicyService codPolicyService)
         {
             _shipperService = service;
             _trackingService = trackingService;
             _automationService = automationService;
+            _codPolicyService = codPolicyService;
         }
 
         [HttpGet("application/me")]
@@ -77,6 +81,14 @@ namespace FoodDelivery.Controllers
         {
             var userId = User.GetUserId();
             var result = await _shipperService.GetShipperStatsAsync(userId);
+            return result.ToActionResult();
+        }
+
+        [HttpGet("cod-status")]
+        [HasPermission(PermissionConstants.Shippers.ViewDashboard)]
+        public async Task<IActionResult> GetCodStatus(CancellationToken cancellationToken)
+        {
+            var result = await _codPolicyService.GetCodStatusAsync(User.GetUserId(), cancellationToken);
             return result.ToActionResult();
         }
 

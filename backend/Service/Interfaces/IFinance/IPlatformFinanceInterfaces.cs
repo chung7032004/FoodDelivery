@@ -13,6 +13,37 @@ public interface IOrderSettlementCalculator
 }
 
 /// <summary>
+/// OCP + Strategy Pattern: Chiến lược hạch toán ví đối tác (Quán &amp; Shipper) theo phương thức thanh toán
+/// (Online trả trước vs Tiền mặt COD).
+/// </summary>
+public interface IOrderPartnerSettlementStrategy
+{
+    bool CanHandle(PaymentMethod paymentMethod);
+    Task<PartnerSettlementOutcome> SettlePartnersAsync(
+        Order order,
+        OrderSettlementCalculation calculation,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// SRP + ISP: Chính sách kiểm soát hạn mức ví ký quỹ &amp; công nợ COD của Shipper.
+/// </summary>
+public interface IShipperCodPolicyService
+{
+    decimal EstimateCodDeduction(Order order, PlatformWallet settings);
+
+    Task<Result> ValidateCanAcceptOrderAsync(
+        Guid shipperUserId,
+        Order order,
+        OrderDetail orderDetail,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ShipperCodWalletStatusDto>> GetCodStatusAsync(
+        Guid shipperUserId,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// ISP + DIP: Abstraction gọn nhẹ chỉ dành cho OrderService / ShipperService gọi khi đơn hoàn thành.
 /// </summary>
 public interface IOrderSettlementService
@@ -24,7 +55,7 @@ public interface IOrderSettlementService
 }
 
 /// <summary>
-/// ISP + DIP: Abstraction quản trị tài chính & Quỹ nền tảng chung cho tất cả Admin.
+/// ISP + DIP: Abstraction quản trị tài chính &amp; Quỹ nền tảng chung cho tất cả Admin.
 /// </summary>
 public interface IPlatformFinanceService
 {
@@ -53,5 +84,15 @@ public interface IPlatformFinanceService
 
     Task<Result<BackfillSettlementsResponseDto>> BackfillCompletedOrdersAsync(
         Guid adminUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<List<ShipperCodDebtItemDto>>> GetShipperCodDebtsAsync(
+        bool onlyDebtors = false,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ShipperCodDebtItemDto>> SettleShipperCodDebtAsync(
+        Guid adminUserId,
+        Guid shipperId,
+        SettleShipperCodDebtRequest request,
         CancellationToken cancellationToken = default);
 }
