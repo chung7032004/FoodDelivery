@@ -19,13 +19,15 @@ namespace FoodDelivery.Service.Implements
         private readonly IUnitOfWork _unitOfWork;
         private readonly IFileService _fileService;
         private readonly IProductSearchTextBuilder _searchTextBuilder;
+        private readonly IAiEmbeddingWebhookService _aiEmbeddingWebhook;
         public ProductService(
             IProductRepository productRepo,
             ICategoryRepository categoryRepository,
             IRestaurantRepository restaurantRepository,
             IUnitOfWork unitOfWork,
             IFileService fileService,
-            IProductSearchTextBuilder? searchTextBuilder = null)
+            IProductSearchTextBuilder? searchTextBuilder = null,
+            IAiEmbeddingWebhookService? aiEmbeddingWebhook = null)
         {
             _productRepo = productRepo;
             _categoryRepository = categoryRepository;
@@ -33,6 +35,7 @@ namespace FoodDelivery.Service.Implements
             _unitOfWork = unitOfWork;
             _fileService = fileService;
             _searchTextBuilder = searchTextBuilder ?? new ProductSearchTextBuilder(new VietnameseSearchTextNormalizer());
+            _aiEmbeddingWebhook = aiEmbeddingWebhook ?? NoOpAiEmbeddingWebhookService.Instance;
         }
 
         public async Task<Result<PagedResponse<ProductResponseDto>>> GetALlProductsAsync(Guid? categoryId = null, string? searchQuery = null, int page = 1, int pageSize = 10, Guid? restaurantId = null)
@@ -171,6 +174,16 @@ namespace FoodDelivery.Service.Implements
                 await _productRepo.AddAsync(product);
                 await _unitOfWork.SaveChangesAsync();
                 await transaction.CommitAsync();
+
+                _aiEmbeddingWebhook.NotifyProductUpserted(new AiProductEmbeddingPayload(
+                    product.Id,
+                    product.Name,
+                    product.Description,
+                    category.Name,
+                    restaurant?.Name,
+                    product.Price,
+                    product.IsAvailable));
+
                 return Result<ProductResponseDto>.Success(MapToDto(product));
             }
             catch (Exception ex)
@@ -361,6 +374,8 @@ namespace FoodDelivery.Service.Implements
                 throw;
             }
 
+            _aiEmbeddingWebhook.NotifyCatalogBulkSynced(restaurantId, importedProducts.Count);
+
             return Result<ProductBulkImportResponseDto>.Success(new ProductBulkImportResponseDto
             {
                 ImportedCount = importedProducts.Count,
@@ -458,6 +473,16 @@ namespace FoodDelivery.Service.Implements
 
             await _productRepo.UpdateAsync(product);
             await _unitOfWork.SaveChangesAsync();
+
+            _aiEmbeddingWebhook.NotifyProductUpserted(new AiProductEmbeddingPayload(
+                product.Id,
+                product.Name,
+                product.Description,
+                resolvedCategoryName,
+                restaurant?.Name,
+                product.Price,
+                product.IsAvailable));
+
             return true;
         }
 
@@ -494,6 +519,9 @@ namespace FoodDelivery.Service.Implements
 
             await _productRepo.DeleteAsync(product);
             await _unitOfWork.SaveChangesAsync();
+
+            _aiEmbeddingWebhook.NotifyProductDeleted(productId);
+
             return true;
         }
 

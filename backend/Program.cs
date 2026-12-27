@@ -132,6 +132,9 @@ builder.Services.AddCors(options =>
 
 builder.Services.Configure<ShippingOptions>(builder.Configuration.GetSection(ShippingOptions.SectionName));
 builder.Services.Configure<OrderAutomationOptions>(builder.Configuration.GetSection(OrderAutomationOptions.SectionName));
+builder.Services.Configure<AiWebhookOptions>(builder.Configuration.GetSection(AiWebhookOptions.SectionName));
+builder.Services.AddHttpClient(AiEmbeddingWebhookService.HttpClientName);
+builder.Services.AddSingleton<IAiEmbeddingWebhookService, AiEmbeddingWebhookService>();
 // Routing
 builder.Services.AddHttpClient<OpenRouteServiceRoutingService>();
 builder.Services.AddScoped<IRoutingService>(sp =>

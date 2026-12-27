@@ -71,10 +71,14 @@ export default function AdminAiAnalyticsPage() {
     if (syncing) return;
     setSyncing(true);
     try {
-      const result = await aiAssistantService.syncEmbeddings(100);
+      const result = await aiAssistantService.syncEmbeddings(500);
       setLastSync(result);
+      const deletedNote =
+        result.deleted_orphans && result.deleted_orphans > 0
+          ? `, dọn ${result.deleted_orphans} vector món đã xóa`
+          : '';
       appToast.success(
-        `Đã kiểm tra ${result.checked} món: tạo mới ${result.embedded} vector, dùng cache ${result.skipped_cached} món.`,
+        `Đã kiểm tra ${result.checked} món: tạo mới ${result.embedded} vector, dùng cache ${result.skipped_cached} món${deletedNote}.`,
         { title: 'Đồng bộ Embeddings thành công' },
       );
       void loadData(false);
@@ -198,7 +202,13 @@ export default function AdminAiAnalyticsPage() {
                 <span>
                   Kết quả đồng bộ gần nhất: kiểm tra <strong>{lastSync.checked}</strong> món,
                   tạo mới <strong>{lastSync.embedded}</strong> vector, giữ cache{' '}
-                  <strong>{lastSync.skipped_cached}</strong> món chưa thay đổi.
+                  <strong>{lastSync.skipped_cached}</strong> món chưa thay đổi
+                  {typeof lastSync.deleted_orphans === 'number' && lastSync.deleted_orphans > 0 && (
+                    <>
+                      , dọn <strong>{lastSync.deleted_orphans}</strong> vector món đã xóa
+                    </>
+                  )}
+                  .
                 </span>
               </div>
               <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
