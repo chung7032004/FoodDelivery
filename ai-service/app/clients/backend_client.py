@@ -54,6 +54,60 @@ class BackendClient:
             return data
         return []
 
+    async def list_all_products(
+        self,
+        page_size: int = 100,
+        max_pages: int = 100,
+        restaurant_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetches the entire product catalog across all pages for full embedding sync & orphan cleanup."""
+        clamped_size = min(max(page_size, 1), 100)
+        all_products: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+
+        for page in range(1, max(1, max_pages) + 1):
+            params: dict[str, Any] = {"page": page, "pageSize": clamped_size}
+            if restaurant_id:
+                params["restaurantId"] = restaurant_id
+
+            payload = await self._get_json("/products", params=params)
+            data = self._unwrap_result_data(payload)
+
+            items: list[dict[str, Any]] = []
+            total_pages: int | None = None
+            if isinstance(data, dict) and isinstance(data.get("data"), list):
+                items = data["data"]
+                meta = data.get("meta")
+                if isinstance(meta, dict) and meta.get("totalPages") is not None:
+                    try:
+                        total_pages = int(meta["totalPages"])
+                    except (TypeError, ValueError):
+                        total_pages = None
+            elif isinstance(data, list):
+                items = data
+
+            if not items:
+                break
+
+            added_in_page = 0
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                pid = str(item.get("id") or "").strip()
+                if not pid or pid in seen_ids:
+                    continue
+                seen_ids.add(pid)
+                all_products.append(item)
+                added_in_page += 1
+
+            if total_pages is not None:
+                if page >= total_pages:
+                    break
+            elif len(items) < clamped_size or added_in_page == 0:
+                break
+
+        return all_products
+
     async def get_product_by_id(self, product_id: str) -> dict[str, Any] | None:
         try:
             payload = await self._get_json(f"/products/{product_id}")

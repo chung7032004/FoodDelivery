@@ -19,7 +19,10 @@ Microservice AI đặt đồ ăn tự động (**Chat-to-Order**) độc lập c
 | `DELETE` | `/api/ai/sessions/{id}` | Xóa 1 phiên chat |
 | `POST` | `/api/ai/events/order-confirmed` | Ghi nhận lượt chốt đơn thành công từ AI |
 | `GET` | `/api/ai/metrics` | Thống kê tỷ lệ chuyển đổi, GMV, latency, phân bổ provider *(Admin)* |
-| `POST` | `/api/ai/embeddings/sync` | Đồng bộ embedding danh mục món vào `pgvector` *(Admin / RestaurantOwner)* |
+| `POST` | `/api/ai/embeddings/sync` | Đồng bộ phân trang toàn bộ danh mục món + dọn vector món đã xóa *(Admin / RestaurantOwner)* |
+| `POST` | `/api/ai/webhooks/products/upsert` | Webhook từ Backend .NET cập nhật tức thời 1 vector món *(Header `X-AI-Webhook-Secret`)* |
+| `DELETE` | `/api/ai/webhooks/products/{product_id}` | Webhook từ Backend .NET xóa tức thời vector của món đã xóa *(Header `X-AI-Webhook-Secret`)* |
+| `POST` | `/api/ai/webhooks/products/bulk-sync` | Webhook từ Backend .NET sau khi import Excel hàng loạt *(Header `X-AI-Webhook-Secret`)* |
 
 ## Chạy Local
 

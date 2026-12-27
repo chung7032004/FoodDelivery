@@ -174,4 +174,5 @@ export interface AiEmbeddingSyncResponse {
   checked: number;
   embedded: number;
   skipped_cached: number;
+  deleted_orphans?: number;
 }

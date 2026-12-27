@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import AiProductEmbeddingModel
@@ -58,6 +58,16 @@ class ProductVectorStore(ABC):
         top_k: int = 20,
     ) -> dict[str, float]:
         """Returns {product_id: cosine_similarity (0..1)} for candidate products."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def delete_embedding(self, product_id: str) -> bool:
+        """Deletes a single product's embedding. Returns True if a row was removed."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def delete_embeddings_not_in(self, active_product_ids: set[str]) -> int:
+        """Deletes orphan embeddings whose product_id is not in active_product_ids."""
         raise NotImplementedError
 
 
@@ -177,6 +187,31 @@ class SqlProductVectorStore(ProductVectorStore):
         scored.sort(key=lambda item: -item[1])
         return dict(scored[:top_k])
 
+    async def delete_embedding(self, product_id: str) -> bool:
+        cleaned = product_id.strip()
+        if not cleaned:
+            return False
+        async with self._session_factory() as db:
+            result = await db.execute(
+                delete(AiProductEmbeddingModel).where(
+                    AiProductEmbeddingModel.product_id == cleaned
+                )
+            )
+            await db.commit()
+            return bool(result.rowcount and result.rowcount > 0)
+
+    async def delete_embeddings_not_in(self, active_product_ids: set[str]) -> int:
+        async with self._session_factory() as db:
+            if active_product_ids:
+                stmt = delete(AiProductEmbeddingModel).where(
+                    AiProductEmbeddingModel.product_id.notin_(list(active_product_ids))
+                )
+            else:
+                stmt = delete(AiProductEmbeddingModel)
+            result = await db.execute(stmt)
+            await db.commit()
+            return int(result.rowcount or 0)
+
 
 class InMemoryProductVectorStore(ProductVectorStore):
     def __init__(self) -> None:
@@ -214,6 +249,16 @@ class InMemoryProductVectorStore(ProductVectorStore):
                 scored.append((pid, sim))
         scored.sort(key=lambda item: -item[1])
         return dict(scored[:top_k])
+
+    async def delete_embedding(self, product_id: str) -> bool:
+        cleaned = product_id.strip()
+        return self._records.pop(cleaned, None) is not None
+
+    async def delete_embeddings_not_in(self, active_product_ids: set[str]) -> int:
+        orphans = [pid for pid in self._records if pid not in active_product_ids]
+        for pid in orphans:
+            self._records.pop(pid, None)
+        return len(orphans)
 
 
 class SemanticSearchService:
@@ -263,6 +308,45 @@ class SemanticSearchService:
                 embedded += 1
 
         return {"checked": len(ids), "embedded": embedded, "skipped_cached": skipped}
+
+    async def upsert_product(self, product: dict[str, Any]) -> str:
+        """Upserts a single product embedding (used by real-time .NET webhook)."""
+        if not self.is_enabled:
+            return "disabled"
+        pid = str(product.get("id") or "").strip()
+        if not pid:
+            return "invalid"
+
+        searchable = build_product_searchable_text(product)
+        chash = compute_content_hash(searchable)
+        existing = await self._store.get_existing_hashes([pid])
+        if existing.get(pid) == chash:
+            return "skipped_cached"
+
+        vec = await self._embeddings.embed_text(searchable, task_type="RETRIEVAL_DOCUMENT")
+        if vec is None:
+            return "failed"
+
+        await self._store.upsert_embedding(pid, chash, searchable, vec)
+        return "embedded"
+
+    async def delete_product(self, product_id: str) -> bool:
+        """Removes a deleted product's embedding from pgvector / store."""
+        return await self._store.delete_embedding(product_id)
+
+    async def sync_full_catalog(
+        self,
+        products: list[dict[str, Any]],
+        max_new_embeddings: int = 500,
+        prune_orphans: bool = True,
+    ) -> dict[str, int]:
+        """Syncs all catalog products and prunes embeddings of products deleted on Backend."""
+        stats = await self.sync_products(products, max_new_embeddings=max_new_embeddings)
+        deleted_orphans = 0
+        if prune_orphans:
+            active_ids = {str(p.get("id")).strip() for p in products if p.get("id")}
+            deleted_orphans = await self._store.delete_embeddings_not_in(active_ids)
+        return {**stats, "deleted_orphans": deleted_orphans}
 
     async def score_candidates(
         self,

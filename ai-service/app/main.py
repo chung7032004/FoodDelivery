@@ -34,6 +34,7 @@ from app.llm.gemini_provider import GeminiLlmProvider
 from app.llm.openai_provider import OpenAiCompatibleLlmProvider
 from app.llm.router import LlmRouterService
 from app.services.auth_service import BackendAuthService
+from app.services.embedding_sync import EmbeddingSyncCoordinator
 from app.services.order_tools import AiOrderToolsService
 from app.services.ordering_agent import AiOrderingAgentService
 from app.services.rate_limiter import SlidingWindowRateLimiter
@@ -113,6 +114,11 @@ def create_app() -> FastAPI:
             vector_store=vector_store,
             similarity_threshold=settings.semantic_similarity_threshold,
         )
+        embedding_sync = EmbeddingSyncCoordinator(
+            settings=settings,
+            backend_client=backend_client,
+            semantic_search=semantic_search,
+        )
         order_tools = AiOrderToolsService(
             backend_client=backend_client,
             semantic_search=semantic_search,
@@ -132,6 +138,7 @@ def create_app() -> FastAPI:
         app.state.embedding_service = embedding_service
         app.state.vector_store = vector_store
         app.state.semantic_search = semantic_search
+        app.state.embedding_sync = embedding_sync
         app.state.order_tools = order_tools
         app.state.llm_router = llm_router
         app.state.auth_service = auth_service
@@ -142,9 +149,12 @@ def create_app() -> FastAPI:
         app.state.storage_mode = storage_mode
         app.state.pgvector_enabled = pgvector_enabled
 
+        embedding_sync.start_background_loop()
+
         try:
             yield
         finally:
+            await embedding_sync.stop_background_loop()
             await llm_http_client.aclose()
             await backend_http_client.aclose()
             if db_manager is not None:
@@ -178,12 +188,14 @@ def create_app() -> FastAPI:
     async def health() -> dict[str, object]:
         router: LlmRouterService = app.state.llm_router
         semantic: SemanticSearchService = app.state.semantic_search
+        sync_coordinator: EmbeddingSyncCoordinator = app.state.embedding_sync
         return {
             "status": "ok",
             "service": "eatrush-ai-service",
             "storage": app.state.storage_mode,
             "pgvector_enabled": app.state.pgvector_enabled,
             "semantic_search_enabled": semantic.is_enabled,
+            "embedding_sync": sync_coordinator.get_status(),
             "providers": router.list_active_provider_names(),
         }
 

@@ -68,10 +68,15 @@ class Settings(BaseSettings):
     openai_priority: int = 3
     openai_temperature: float = 0.2
 
-    # Semantic Search (pgvector)
+    # Semantic Search (pgvector) & Sync
     semantic_search_enabled: bool = True
     embedding_dimensions: int = 768
     semantic_similarity_threshold: float = 0.55
+    ai_webhook_secret: str = ""
+    embedding_background_sync_enabled: bool = True
+    embedding_sync_interval_minutes: int = 30
+    embedding_sync_startup_delay_seconds: int = 15
+    embedding_sync_batch_limit: int = 500
 
     extra_providers: list[AiProviderConfig] = Field(default_factory=list)
 
