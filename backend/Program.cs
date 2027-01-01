@@ -373,11 +373,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             await context.Response.WriteAsync(jsonString);  
         }
     };
+        var jwtSigningKey = ProductionSecurityGuard.ResolveTokenSecretKey(
+            configuration["TokenSecretKey"],
+            builder.Environment.IsDevelopment(),
+            EF.IsDesignTime);
+
         option.TokenValidationParameters = new TokenValidationParameters
         {
             // 1. Xác minh Khóa Bí mật (Khóa quan trọng nhất!)
             ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(configuration["TokenSecretKey"] ?? "default_secret_key_2025_food_delivery")),
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey)),
 
             // 2. Xác minh Issuer và Audience
             ValidateIssuer = true,
@@ -396,15 +401,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 
     if (!EF.IsDesignTime)
     {
-        if (!app.Environment.IsDevelopment())
-        {
-            var configuredSecret = configuration["TokenSecretKey"];
-            if (string.IsNullOrWhiteSpace(configuredSecret) || configuredSecret.Length < 32)
-            {
-                app.Logger.LogCritical(
-                    "SECURITY WARNING: TokenSecretKey is missing or shorter than 32 characters in Production. Configure TokenSecretKey in environment variables immediately.");
-            }
-        }
+        ProductionSecurityGuard.ResolveTokenSecretKey(
+            configuration["TokenSecretKey"],
+            app.Environment.IsDevelopment(),
+            isDesignTime: false);
 
         await using var scope = app.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<FoodContext>();
@@ -419,18 +419,35 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 
     app.UseForwardedHeaders();
 
-    // Cho phép Swagger chạy ở TẤT CẢ môi trường (kể cả Production)
-    app.UseSwagger();
-    app.UseSwaggerUI(c =>
+    app.Use(async (context, next) =>
     {
-        c.SwaggerEndpoint("/swagger/v1/swagger.json", "FoodDelivery API v1");
-        c.RoutePrefix = "swagger"; // Hoặc c.RoutePrefix = string.Empty; nếu muốn vừa truy cập URL chính là mở ngay Swagger
+        context.Response.OnStarting(() =>
+        {
+            ProductionSecurityGuard.ApplySecurityHeaders(context.Response.Headers);
+            return Task.CompletedTask;
+        });
+        await next();
     });
+
+    // Chỉ bật Swagger ở môi trường Development để tránh lộ bề mặt API trên Production
+    if (app.Environment.IsDevelopment())
+    {
+        app.UseSwagger();
+        app.UseSwaggerUI(c =>
+        {
+            c.SwaggerEndpoint("/swagger/v1/swagger.json", "FoodDelivery API v1");
+            c.RoutePrefix = "swagger";
+        });
+    }
 
     app.UseExceptionHandler(); // Sử dụng middleware xử lý lỗi toàn cục
     if (app.Environment.IsDevelopment())
     {
         app.UseHttpsRedirection();
+    }
+    else
+    {
+        app.UseHsts();
     }
 
     var webRootPath = string.IsNullOrWhiteSpace(app.Environment.WebRootPath)
