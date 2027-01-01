@@ -49,6 +49,7 @@ public class FoodContext : DbContext
     public DbSet<ProductModifierGroup> ProductModifierGroups { get; set; }
     public DbSet<CartItemModifier> CartItemModifiers { get; set; }
     public DbSet<OrderItemModifier> OrderItemModifiers { get; set; }
+    public DbSet<IdempotencyRecord> IdempotencyRecords { get; set; }
     public override async Task<int> SaveChangesAsync(
         CancellationToken cancellationToken = default)
     {
@@ -103,6 +104,15 @@ public class FoodContext : DbContext
         modelBuilder.Entity<User>()
             .HasIndex(u=>u.Email)
             .IsUnique();
+        modelBuilder.Entity<IdempotencyRecord>(entity =>
+        {
+            entity.HasKey(r => r.Id);
+            entity.Property(r => r.IdempotencyKey).HasMaxLength(128).IsRequired();
+            entity.Property(r => r.Endpoint).HasMaxLength(120).IsRequired();
+            entity.Property(r => r.RequestHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(r => new { r.UserId, r.IdempotencyKey }).IsUnique();
+            entity.HasIndex(r => r.ExpiresAt);
+        });
         modelBuilder.Entity<UserRole>()
             .HasKey(ur=>new {ur.UserId, ur.RoleId});
         modelBuilder.Entity<UserRole>()

@@ -14,21 +14,35 @@ public class OrdersController : ControllerBase
     private readonly IOrderService _orderService;
     private readonly IOrderTrackingService _trackingService;
     private readonly IOrderAutomationService _automationService;
+    private readonly IIdempotencyService? _idempotencyService;
     public OrdersController(
         IOrderService orderService,
         IOrderTrackingService trackingService,
-        IOrderAutomationService automationService)
+        IOrderAutomationService automationService,
+        IIdempotencyService? idempotencyService = null)
     {
         _orderService = orderService;
         _trackingService = trackingService;
         _automationService = automationService;
+        _idempotencyService = idempotencyService;
     }
     [HttpPost("orders/buy-now")]
     [HasPermission(PermissionConstants.Orders.Create)]
-    public async Task<IActionResult> CreateOrderBuyNow([FromBody] BuyNowRequestDto request)
+    public async Task<IActionResult> CreateOrderBuyNow(
+        [FromBody] BuyNowRequestDto request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey = null,
+        CancellationToken cancellationToken = default)
     {
         var customerId = User.GetUserId();
-        var result = await _orderService.BuyNowAsync(customerId,request);
+        var result = _idempotencyService is not null
+            ? await _idempotencyService.ExecuteAsync(
+                customerId,
+                idempotencyKey,
+                "POST /api/orders/buy-now",
+                request,
+                () => _orderService.BuyNowAsync(customerId, request),
+                cancellationToken)
+            : await _orderService.BuyNowAsync(customerId, request);
         if (!result.IsSuccess)
         {
             return result.ToActionResult();
@@ -38,10 +52,21 @@ public class OrdersController : ControllerBase
 
     [HttpPost("orders/checkout")]
     [HasPermission(PermissionConstants.Orders.Create)]
-    public async Task<IActionResult> CheckoutCartItems([FromBody] CheckoutRequestDto request)
+    public async Task<IActionResult> CheckoutCartItems(
+        [FromBody] CheckoutRequestDto request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey = null,
+        CancellationToken cancellationToken = default)
     {
         var customerId = User.GetUserId();
-        var result = await _orderService.CheckoutAsync(customerId,request);
+        var result = _idempotencyService is not null
+            ? await _idempotencyService.ExecuteAsync(
+                customerId,
+                idempotencyKey,
+                "POST /api/orders/checkout",
+                request,
+                () => _orderService.CheckoutAsync(customerId, request),
+                cancellationToken)
+            : await _orderService.CheckoutAsync(customerId, request);
         if (!result.IsSuccess)
         {
             return result.ToActionResult();
@@ -51,10 +76,21 @@ public class OrdersController : ControllerBase
 
     [HttpPost("orders/direct")]
     [HasPermission(PermissionConstants.Orders.Create)]
-    public async Task<IActionResult> CreateDirectOrder([FromBody] DirectOrderRequestDto request)
+    public async Task<IActionResult> CreateDirectOrder(
+        [FromBody] DirectOrderRequestDto request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey = null,
+        CancellationToken cancellationToken = default)
     {
         var customerId = User.GetUserId();
-        var result = await _orderService.CreateDirectOrderAsync(customerId, request);
+        var result = _idempotencyService is not null
+            ? await _idempotencyService.ExecuteAsync(
+                customerId,
+                idempotencyKey,
+                "POST /api/orders/direct",
+                request,
+                () => _orderService.CreateDirectOrderAsync(customerId, request),
+                cancellationToken)
+            : await _orderService.CreateDirectOrderAsync(customerId, request);
         if (!result.IsSuccess)
         {
             return result.ToActionResult();
