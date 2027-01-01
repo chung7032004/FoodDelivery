@@ -23,6 +23,27 @@ public class PaymentController : ControllerBase
         _walletTopUpService = walletTopUpService;
     }
 
+    private static bool TryParseReferenceId(string? rawTxnRef, out Guid referenceId)
+    {
+        referenceId = Guid.Empty;
+        if (string.IsNullOrWhiteSpace(rawTxnRef))
+            return false;
+
+        var trimmed = rawTxnRef.Trim();
+        var separatorIndex = trimmed.IndexOf('_');
+        var idPart = separatorIndex > 0 ? trimmed[..separatorIndex] : trimmed;
+        return Guid.TryParse(idPart, out referenceId);
+    }
+
+    private static string ResolveVnPayFailureMessage(string responseCode) => responseCode switch
+    {
+        "24" => "Bạn đã hủy giao dịch thanh toán VNPAY. Đơn hàng vẫn được giữ trong thời hạn thanh toán để bạn thử lại.",
+        "11" => "Phiên giao dịch VNPAY đã hết thời gian chờ thanh toán.",
+        "51" => "Tài khoản không đủ số dư để thực hiện giao dịch.",
+        "65" => "Tài khoản đã vượt quá hạn mức giao dịch trong ngày.",
+        _ => "Thanh toán VNPAY thất bại. Bạn có thể thử thanh toán lại trước khi đơn hàng hết hạn."
+    };
+
     /// <summary>
     /// IPN Webhook: VNPay Server gọi ngầm xác nhận giao dịch (hỗ trợ cả Thanh toán đơn hàng &amp; Nạp tiền ví).
     /// </summary>
@@ -32,7 +53,7 @@ public class PaymentController : ControllerBase
         if (!_vnPayService.ValidateCallback(Request.Query))
             return Ok(new { RspCode = "97", Message = "Invalid Signature" });
 
-        if (!Guid.TryParse(Request.Query["vnp_TxnRef"], out var referenceId))
+        if (!TryParseReferenceId(Request.Query["vnp_TxnRef"], out var referenceId))
             return Ok(new { RspCode = "01", Message = "Order Not Found" });
 
         if (!long.TryParse(Request.Query["vnp_Amount"], NumberStyles.None, CultureInfo.InvariantCulture, out var paidAmount))
@@ -82,17 +103,31 @@ public class PaymentController : ControllerBase
             return BadRequest(new { success = false, message = "Chữ ký không hợp lệ." });
 
         var referenceIdStr = Request.Query["vnp_TxnRef"].ToString();
-        if (!Guid.TryParse(referenceIdStr, out var referenceId))
+        if (!TryParseReferenceId(referenceIdStr, out var referenceId))
             return BadRequest(new { success = false, message = "Không tìm thấy giao dịch." });
 
         if (!long.TryParse(Request.Query["vnp_Amount"], NumberStyles.None, CultureInfo.InvariantCulture, out var paidAmount))
             return BadRequest(new { success = false, orderId = referenceId, message = "Số tiền thanh toán không hợp lệ." });
 
-        if (Request.Query["vnp_ResponseCode"] != "00"
-            || Request.Query["vnp_TransactionStatus"] != "00")
-            return BadRequest(new { success = false, orderId = referenceId, message = "Thanh toán thất bại hoặc đã bị hủy." });
+        var isTopUp = _walletTopUpService is not null && await _walletTopUpService.ExistsAsync(referenceId, cancellationToken);
+        var responseCode = Request.Query["vnp_ResponseCode"].ToString();
+        var transactionStatus = Request.Query["vnp_TransactionStatus"].ToString();
+        if (responseCode != "00" || transactionStatus != "00")
+        {
+            return BadRequest(new
+            {
+                success = false,
+                type = isTopUp ? "topup" : "order",
+                orderId = referenceId,
+                canRetry = !isTopUp,
+                responseCode,
+                message = isTopUp
+                    ? "Giao dịch nạp tiền VNPAY chưa hoàn tất hoặc đã bị hủy."
+                    : ResolveVnPayFailureMessage(responseCode)
+            });
+        }
 
-        if (_walletTopUpService is not null && await _walletTopUpService.ExistsAsync(referenceId, cancellationToken))
+        if (isTopUp && _walletTopUpService is not null)
         {
             var topUpResult = await _walletTopUpService.ProcessVnPayCallbackAsync(
                 referenceId,

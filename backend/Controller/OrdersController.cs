@@ -125,6 +125,15 @@ public class OrdersController : ControllerBase
         var result = await _orderService.CancelOrderByCustomerAsync(customerId,orderId,request);
         return result.ToActionResult();
     }
+
+    [HttpPost("orders/{orderId}/retry-vnpay")]
+    [HasPermission(PermissionConstants.Orders.Create)]
+    public async Task<IActionResult> RetryVnPayPayment(Guid orderId, CancellationToken cancellationToken)
+    {
+        var customerId = User.GetUserId();
+        var result = await _orderService.RetryVnPayPaymentAsync(customerId, orderId, cancellationToken);
+        return result.ToActionResult();
+    }
     [HttpPost("orders/{orderId}/respond-proposal")]
     [HasPermission(PermissionConstants.Orders.RespondToProposal)]
     public async Task<IActionResult> RespondToProposal(Guid orderId , [FromBody] OrderProposalResponseDto request)

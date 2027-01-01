@@ -13,6 +13,7 @@ import type {
   OrderDetail,
   OrderItemDetail,
   OrderStatusHistory,
+  RetryVnPayPaymentResponse,
 } from "@/types";
 
 export type {
@@ -27,6 +28,7 @@ export type {
   OrderDetail,
   OrderItemDetail,
   OrderStatusHistory,
+  RetryVnPayPaymentResponse,
 };
 
 export const orderService = {
@@ -69,6 +71,10 @@ export const orderService = {
   },
   cancelOrder: async (orderId: string, reason: string): Promise<ApiResult<null>> => {
     const { data } = await api.post<ApiResult<null>>(`/orders/${orderId}/cancel`, { reason });
+    return data;
+  },
+  retryVnPayPayment: async (orderId: string): Promise<ApiResult<RetryVnPayPaymentResponse>> => {
+    const { data } = await api.post<ApiResult<RetryVnPayPaymentResponse>>(`/orders/${orderId}/retry-vnpay`);
     return data;
   },
 };

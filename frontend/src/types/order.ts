@@ -71,6 +71,16 @@ export interface OrderHistoryItem {
   shippingFee: number;
   estimatedDeliveryTime: string | null;
   currentStatus: number | string;
+  paymentMethod?: number | string;
+  paymentStatus?: number | string;
+  paymentExpiresAt?: string | null;
+}
+
+export interface RetryVnPayPaymentResponse {
+  orderId: string;
+  orderCode: string;
+  paymentUrl: string;
+  paymentExpiresAt: string;
 }
 
 export interface OrderItemDetail {
@@ -105,6 +115,7 @@ export interface OrderDetail {
   actualDeliveryTime: string | null;
   paymentMethod: number | string;
   paymentStatus: number | string;
+  paymentExpiresAt?: string | null;
   currentStatus: number | string;
   cancelReason: string | null;
   subtotal: number;

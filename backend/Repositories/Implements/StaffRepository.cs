@@ -33,7 +33,10 @@ public class StaffRepository : IStaffRepository
                  .Where(o => o.OrderDetail != null
                      && o.RestaurantId == restaurantId
                      && o.CreatedAt >= today
-                     && o.CreatedAt < today.AddDays(1))
+                     && o.CreatedAt < today.AddDays(1)
+                     && !(o.OrderDetail.PaymentMethod == PaymentMethod.VnPay
+                         && o.OrderDetail.PaymentStatus == PaymentStatus.Unpaid
+                         && o.OrderDetail.Status == OrderStatus.Pending))
             .AsNoTracking()
             .Select(o => new OrderDto
             {
@@ -73,6 +76,9 @@ public class StaffRepository : IStaffRepository
             .Include(o => o.Customer)
                  .Where(o => o.OrderDetail != null &&
                      o.RestaurantId == restaurantId &&
+                     !(o.OrderDetail.PaymentMethod == PaymentMethod.VnPay
+                         && o.OrderDetail.PaymentStatus == PaymentStatus.Unpaid
+                         && o.OrderDetail.Status == OrderStatus.Pending) &&
                      (o.OrderDetail.Status == OrderStatus.Pending ||
                     o.OrderDetail.Status == OrderStatus.WaitingCustomerDecision ||
                      o.OrderDetail.Status == OrderStatus.Confirmed ||

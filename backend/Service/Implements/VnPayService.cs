@@ -10,10 +10,14 @@ namespace FoodDelivery.Service.Implements;
 public class VnPayService : IVnPayService
 {
     private readonly VnpayOptions _options;
+    private readonly int _paymentTimeoutMinutes;
 
-    public VnPayService(IOptions<VnpayOptions> options)
+    public VnPayService(
+        IOptions<VnpayOptions> options,
+        IOptions<OrderAutomationOptions>? automationOptions = null)
     {
         _options = options.Value;
+        _paymentTimeoutMinutes = Math.Max(1, automationOptions?.Value?.VnPayPaymentTimeoutMinutes ?? 15);
     }
 
     public string CreatePaymentUrl(Order order, HttpContext httpContext)
@@ -32,22 +36,32 @@ public class VnPayService : IVnPayService
         if (order.TotalAmount <= 0 || decimal.Truncate(order.TotalAmount * 100m) != order.TotalAmount * 100m)
             throw new InvalidOperationException("VNPay order amount must be a positive whole number of VND.");
 
+        var nowUtc = DateTime.UtcNow;
+        var baseCreatedUtc = order.CreatedAt == default ? nowUtc : DateTime.SpecifyKind(order.CreatedAt, DateTimeKind.Utc);
+        var expireUtc = baseCreatedUtc.AddMinutes(_paymentTimeoutMinutes);
+        if (expireUtc <= nowUtc)
+            throw new InvalidOperationException("Đơn hàng đã quá thời hạn thanh toán VNPAY.");
+
         var vnpay = new VnPayLibrary();
         var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
         if (clientIp == "::1") clientIp = "127.0.0.1";
+
+        // Unique attempt suffix prevents VNPay duplicate vnp_TxnRef rejections on payment retries.
+        var txnRef = $"{order.Id:N}_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
 
         vnpay.AddRequestData("vnp_Version", _options.Version);
         vnpay.AddRequestData("vnp_Command", _options.Command);
         vnpay.AddRequestData("vnp_TmnCode", _options.TmnCode);
         vnpay.AddRequestData("vnp_Amount", ((long)(order.TotalAmount * 100m)).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        vnpay.AddRequestData("vnp_CreateDate", DateTime.UtcNow.AddHours(7).ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture));
+        vnpay.AddRequestData("vnp_CreateDate", nowUtc.AddHours(7).ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture));
+        vnpay.AddRequestData("vnp_ExpireDate", expireUtc.AddHours(7).ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture));
         vnpay.AddRequestData("vnp_CurrCode", _options.CurrCode);
         vnpay.AddRequestData("vnp_IpAddr", clientIp);
         vnpay.AddRequestData("vnp_Locale", _options.Locale);
         vnpay.AddRequestData("vnp_OrderInfo", $"Thanh toan don hang {order.OrderCode}");
         vnpay.AddRequestData("vnp_OrderType", "other");
         vnpay.AddRequestData("vnp_ReturnUrl", _options.ReturnUrl);
-        vnpay.AddRequestData("vnp_TxnRef", order.Id.ToString());
+        vnpay.AddRequestData("vnp_TxnRef", txnRef);
 
         return vnpay.CreateRequestUrl(_options.BaseUrl, _options.HashSecret);
     }

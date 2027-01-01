@@ -30,6 +30,8 @@ public class OrderRepository : IOrderRepository
                 TotalAmount = o.TotalAmount,
                 ShippingFee = o.ShippingFee,
                 CurrentStatus = o.OrderDetail.Status,
+                PaymentMethod = o.OrderDetail.PaymentMethod,
+                PaymentStatus = o.OrderDetail.PaymentStatus,
                 EstimatedDeliveryTime = o.OrderDetail.EstimatedDeliveryTime
             })
             .ToListAsync();

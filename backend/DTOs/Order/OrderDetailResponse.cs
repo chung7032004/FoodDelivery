@@ -18,6 +18,7 @@ public class OrderDetailResponse
     public DateTime? ActualDeliveryTime { get; set; }
     public PaymentMethod PaymentMethod { get; set; }
     public PaymentStatus PaymentStatus { get; set; }
+    public DateTime? PaymentExpiresAt { get; set; }
     public OrderStatus CurrentStatus { get; set; }
     public string? CancelReason { get; set; }
     public decimal Subtotal { get; set; }

@@ -137,19 +137,6 @@ public sealed class OrderAutomationService : IOrderAutomationService
                     Type = (int)NotificationType.ORDER,
                     Link = "/account?tab=orders"
                 });
-
-                var restaurantRecipients = await _restaurantRepository.GetNotificationRecipientIdsAsync(
-                    order.RestaurantId, cancellationToken);
-                foreach (var recipientId in restaurantRecipients)
-                {
-                    await SafeNotifyAsync(recipientId, new NotificationRequest
-                    {
-                        Title = "Đơn hàng tự động hủy",
-                        Message = $"Đơn #{order.OrderCode} bị hủy tự động do quá hạn thanh toán VNPAY.",
-                        Type = (int)NotificationType.ORDER,
-                        Link = "/restaurant/orders"
-                    });
-                }
             }
             catch (Exception ex)
             {
