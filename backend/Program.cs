@@ -1,6 +1,7 @@
 
 using FoodDelivery.BackgroundServices;
 using FoodDelivery.Common;
+using FoodDelivery.Common.HealthChecks;
 using FoodDelivery.Common.Options;
 using FoodDelivery.Constants;
 using FoodDelivery.Data;
@@ -26,10 +27,12 @@ using FoodDelivery.Service.Interfaces.IShipping;
 using FoodDelivery.Service.Interfaces.IVoucher;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 using System.Globalization;
@@ -267,6 +270,11 @@ builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, CustomAutho
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>(); // Đăng ký GlobalExceptionHandler để xử lý lỗi toàn cục
 builder.Services.AddProblemDetails(); // Đăng ký ProblemDetails để trả về lỗi chuẩn hóa
+builder.Services.AddHealthChecks()
+    .AddCheck<PostgresDatabaseHealthCheck>(
+        name: "postgresql",
+        failureStatus: HealthStatus.Unhealthy,
+        tags: new[] { "ready" });
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -473,6 +481,22 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
     app.UseAuthentication(); //Kiểm tra bạn là ai 
     app.UseAuthorization();// Kiểm tra bạn có quyền truy cập gì
     app.MapControllers();// Kết nối các đường dẫn (Route) tới Controller
+    app.MapHealthChecks("/health/live", new HealthCheckOptions
+    {
+        Predicate = _ => false,
+        ResponseWriter = HealthCheckResponseWriter.WriteJsonAsync
+    }).AllowAnonymous();
+    app.MapHealthChecks("/health/ready", new HealthCheckOptions
+    {
+        Predicate = check => check.Tags.Contains("ready"),
+        ResultStatusCodes =
+        {
+            [HealthStatus.Healthy] = StatusCodes.Status200OK,
+            [HealthStatus.Degraded] = StatusCodes.Status200OK,
+            [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable
+        },
+        ResponseWriter = HealthCheckResponseWriter.WriteJsonAsync
+    }).AllowAnonymous();
     // Map Hub cho SignalR
     app.MapHub<NotificationHub>("/notificationHub");
     app.Run();
