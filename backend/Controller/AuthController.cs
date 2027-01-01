@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
+using FoodDelivery.Constants;
 using FoodDelivery.Service.Interfaces;
 using PermissionConstants = FoodDelivery.Constants.Permissions;
 using FoodDelivery.DTOs;
@@ -20,6 +22,7 @@ public class AuthController : ControllerBase
         _authService = authService;
     }
     [HttpPost("register")]
+    [EnableRateLimiting(RateLimitPolicies.AuthRegister)]
     public async Task<IActionResult> Register ([FromBody] RegisterRequest request)
     {
         var result = await _authService.RegisterUserAsync(request.Email, request.Password, request.FullName, request.Phone);
@@ -48,6 +51,7 @@ public class AuthController : ControllerBase
         Response.Cookies.Delete(RefreshTokenCookieName, BuildRefreshTokenCookieOptions());
     }
     [HttpPost("login")]
+    [EnableRateLimiting(RateLimitPolicies.AuthLogin)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         var result = await _authService.AuthenticateUserAsync(request.Email, request.Password);
@@ -112,12 +116,14 @@ public class AuthController : ControllerBase
         return result.ToActionResult();
     }
     [HttpPost("send-otp")]
+    [EnableRateLimiting(RateLimitPolicies.AuthOtp)]
     public async Task<IActionResult> SendOtp([FromBody] SendOtpRequest request)
     {
         var result = await _authService.SendOtpAsync(request);
         return result.ToActionResult();
     }
     [HttpPost("reset-password")]
+    [EnableRateLimiting(RateLimitPolicies.AuthOtp)]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
     {
         var result = await _authService.ResetPasswordAsync(

@@ -2,6 +2,7 @@
 using FoodDelivery.BackgroundServices;
 using FoodDelivery.Common;
 using FoodDelivery.Common.Options;
+using FoodDelivery.Constants;
 using FoodDelivery.Data;
 using FoodDelivery.Repositories;
 using FoodDelivery.Repositories.Implementations;
@@ -26,12 +27,15 @@ using FoodDelivery.Service.Interfaces.IVoucher;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration
@@ -263,6 +267,48 @@ builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, CustomAutho
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>(); // Đăng ký GlobalExceptionHandler để xử lý lỗi toàn cục
 builder.Services.AddProblemDetails(); // Đăng ký ProblemDetails để trả về lỗi chuẩn hóa
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.AddPolicy(RateLimitPolicies.AuthLogin, httpContext =>
+        RateLimitPartition.GetSlidingWindowLimiter(
+            partitionKey: $"{RateLimitPolicies.AuthLogin}:{RateLimitPolicies.ResolveClientIp(httpContext)}",
+            factory: _ => RateLimitPolicies.CreateSlidingWindowOptions(RateLimitPolicies.AuthLoginPermitLimit)));
+
+    options.AddPolicy(RateLimitPolicies.AuthRegister, httpContext =>
+        RateLimitPartition.GetSlidingWindowLimiter(
+            partitionKey: $"{RateLimitPolicies.AuthRegister}:{RateLimitPolicies.ResolveClientIp(httpContext)}",
+            factory: _ => RateLimitPolicies.CreateSlidingWindowOptions(RateLimitPolicies.AuthRegisterPermitLimit)));
+
+    options.AddPolicy(RateLimitPolicies.AuthOtp, httpContext =>
+        RateLimitPartition.GetSlidingWindowLimiter(
+            partitionKey: $"{RateLimitPolicies.AuthOtp}:{RateLimitPolicies.ResolveClientIp(httpContext)}",
+            factory: _ => RateLimitPolicies.CreateSlidingWindowOptions(RateLimitPolicies.AuthOtpPermitLimit)));
+
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        var retryAfterSeconds = RateLimitPolicies.WindowMinutes * 60;
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            && retryAfter > TimeSpan.Zero)
+        {
+            retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+        }
+
+        context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+
+        var payload = Result.Failure(
+            "RATE_LIMITED",
+            $"Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau {retryAfterSeconds} giây.",
+            StatusCodes.Status429TooManyRequests);
+
+        var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        await context.HttpContext.Response.WriteAsJsonAsync(payload, jsonOptions, cancellationToken);
+    };
+});
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
@@ -404,8 +450,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         });
     }
     app.UseRouting();
-    //Kích hoạt CORS (Phải đặt trước UseAuthorization)
+    //Kích hoạt CORS (Phải đặt trước UseRateLimiter và UseAuthorization)
     app.UseCors("AllowReactApp");
+    app.UseRateLimiter();
     app.UseAuthentication(); //Kiểm tra bạn là ai 
     app.UseAuthorization();// Kiểm tra bạn có quyền truy cập gì
     app.MapControllers();// Kết nối các đường dẫn (Route) tới Controller
