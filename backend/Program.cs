@@ -45,6 +45,17 @@ builder.Configuration
     .AddJsonFile("/etc/secrets/appsettings.Production.json", optional: true, reloadOnChange: false)
     .AddEnvironmentVariables();
 
+if (!builder.Environment.IsDevelopment())
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.AddJsonConsole(options =>
+    {
+        options.IncludeScopes = true;
+        options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+        options.UseUtcTimestamp = true;
+    });
+}
+
 
     builder.Services.AddControllers();
     // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
@@ -427,6 +438,17 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
     }
 
     app.UseForwardedHeaders();
+
+    app.Use(async (context, next) =>
+    {
+        using var scope = app.Logger.BeginScope(new Dictionary<string, object?>
+        {
+            ["TraceId"] = context.TraceIdentifier,
+            ["RequestMethod"] = context.Request.Method,
+            ["RequestPath"] = context.Request.Path.Value
+        });
+        await next();
+    });
 
     app.Use(async (context, next) =>
     {

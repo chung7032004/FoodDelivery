@@ -5,6 +5,7 @@ using FoodDelivery.DTOs.Notification;
 using FoodDelivery.Entities;
 using FoodDelivery.Repositories.Interfaces;
 using FoodDelivery.Service.Interfaces;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FoodDelivery.Service.Implements;
 
@@ -20,17 +21,20 @@ public class UserRoleAccessService : IUserRoleAccessService
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notificationService;
     private readonly IPermissionService? _permissionService;
+    private readonly ILogger<UserRoleAccessService> _logger;
 
     public UserRoleAccessService(
         IUserRoleAccessRepository repository,
         IUnitOfWork unitOfWork,
         INotificationService notificationService,
-        IPermissionService? permissionService = null)
+        IPermissionService? permissionService = null,
+        ILogger<UserRoleAccessService>? logger = null)
     {
         _repository = repository;
         _unitOfWork = unitOfWork;
         _notificationService = notificationService;
         _permissionService = permissionService;
+        _logger = logger ?? NullLogger<UserRoleAccessService>.Instance;
     }
 
     public async Task<Result> SuspendRoleAsync(Guid userId, Guid adminId, string roleName, SuspendUserRoleRequest request)
@@ -157,7 +161,11 @@ public class UserRoleAccessService : IUserRoleAccessService
         }
         catch (Exception notificationException)
         {
-            Console.Error.WriteLine($"Failed to notify admins about role appeal: {notificationException}");
+            _logger.LogWarning(
+                notificationException,
+                "Failed to notify admins about role appeal for UserId={UserId}, Role={RoleName}",
+                userId,
+                restriction.Role.Name);
         }
         return Result.Success();
     }

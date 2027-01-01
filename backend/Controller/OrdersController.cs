@@ -4,6 +4,7 @@ using FoodDelivery.Extensions;
 using FoodDelivery.Service.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using PermissionConstants = FoodDelivery.Constants.Permissions;
 namespace FoodDelivery.Controllers;
 
@@ -15,16 +16,19 @@ public class OrdersController : ControllerBase
     private readonly IOrderTrackingService _trackingService;
     private readonly IOrderAutomationService _automationService;
     private readonly IIdempotencyService? _idempotencyService;
+    private readonly ILogger<OrdersController> _logger;
     public OrdersController(
         IOrderService orderService,
         IOrderTrackingService trackingService,
         IOrderAutomationService automationService,
-        IIdempotencyService? idempotencyService = null)
+        IIdempotencyService? idempotencyService = null,
+        ILogger<OrdersController>? logger = null)
     {
         _orderService = orderService;
         _trackingService = trackingService;
         _automationService = automationService;
         _idempotencyService = idempotencyService;
+        _logger = logger ?? NullLogger<OrdersController>.Instance;
     }
     [HttpPost("orders/buy-now")]
     [HasPermission(PermissionConstants.Orders.Create)]
@@ -127,10 +131,17 @@ public class OrdersController : ControllerBase
     {
         var customerId = User.GetUserId();
         var roles = User.FindAll(ClaimTypes.Role).Select(r => r.Value).ToList();
-        Console.WriteLine($"[GetOrderDetail] UserId: {customerId}, Roles: {string.Join(",", roles)}");
+        _logger.LogDebug("Fetching order detail for OrderId={OrderId}, UserId={UserId}", orderId, customerId);
         
         var result = await _orderService.GetOrderDetailAsync(customerId,roles,orderId);
-        Console.WriteLine($"[GetOrderDetail] Service result - Success: {result.IsSuccess}, Error: {result.ErrorCode}");
+        if (!result.IsSuccess)
+        {
+            _logger.LogWarning(
+                "Failed to fetch order detail for OrderId={OrderId}, UserId={UserId}, ErrorCode={ErrorCode}",
+                orderId,
+                customerId,
+                result.ErrorCode);
+        }
         return result.ToActionResult();
     }
     [HttpGet("orders/{orderId}/tracking")]

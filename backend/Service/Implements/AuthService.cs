@@ -163,7 +163,7 @@ namespace FoodDelivery.Service.Implementations
             else if (user.Shipper != null)
             {
                 claims.Add(new Claim(ClaimTypes.Role, "Shipper"));
-                Console.WriteLine("DEBUG - Added role from Shipper relationship: Shipper");
+                _logger.LogDebug("Added fallback Shipper role claim for UserId={UserId}", user.Id);
             }
             
             var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_tokenSecretKey));

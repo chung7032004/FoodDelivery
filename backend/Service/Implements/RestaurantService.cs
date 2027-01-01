@@ -8,6 +8,7 @@ using FoodDelivery.Repositories;
 using FoodDelivery.Repositories.Interfaces;
 using FoodDelivery.Service.Interfaces;
 using FoodDelivery.Service.Interfaces.ISearch;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FoodDelivery.Service.Implementations;
 public class RestaurantService : IRestaurantService
@@ -19,6 +20,7 @@ public class RestaurantService : IRestaurantService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPermissionService? _permissionService;
     private readonly IProductSearchTextSyncService? _productSearchTextSyncService;
+    private readonly ILogger<RestaurantService> _logger;
 
     public RestaurantService(
         IRestaurantRepository restaurantRepository,
@@ -27,7 +29,8 @@ public class RestaurantService : IRestaurantService
         INotificationService notificationService,
         IUnitOfWork unitOfWork,
         IPermissionService? permissionService = null,
-        IProductSearchTextSyncService? productSearchTextSyncService = null)
+        IProductSearchTextSyncService? productSearchTextSyncService = null,
+        ILogger<RestaurantService>? logger = null)
     {
         _restaurantRepository = restaurantRepository;
         _userRepository = userRepository;
@@ -36,6 +39,7 @@ public class RestaurantService : IRestaurantService
         _unitOfWork = unitOfWork;
         _permissionService = permissionService;
         _productSearchTextSyncService = productSearchTextSyncService;
+        _logger = logger ?? NullLogger<RestaurantService>.Instance;
     }
 
     private async Task NotifyAdminsAsync(string restaurantName)
@@ -56,7 +60,7 @@ public class RestaurantService : IRestaurantService
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"Failed to notify admins about restaurant application: {ex}");
+            _logger.LogWarning(ex, "Failed to notify admins about restaurant application for RestaurantName={RestaurantName}", restaurantName);
         }
     }
 

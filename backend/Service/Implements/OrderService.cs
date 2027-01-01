@@ -15,6 +15,7 @@ using FoodDelivery.Service.Interfaces.IFinance;
 using FoodDelivery.Service.Interfaces.IModifiers;
 using FoodDelivery.Service.Interfaces.IShipping;
 using FoodDelivery.Service.Interfaces.IPayment;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace FoodDelivery.Service.Implementations;
@@ -42,6 +43,7 @@ public class OrderService :IOrderService
     private readonly IOrderSettlementService? _orderSettlementService;
     private readonly IPlatformWalletRepository? _platformWalletRepository;
     private readonly int _vnPayPaymentTimeoutMinutes;
+    private readonly ILogger<OrderService> _logger;
     private readonly IUnitOfWork _unitOfWork;
     public OrderService (
         IProductRepository productRepo,
@@ -66,7 +68,8 @@ public class OrderService :IOrderService
         IProductModifierResolver? modifierResolver = null,
         IOrderSettlementService? orderSettlementService = null,
         IPlatformWalletRepository? platformWalletRepository = null,
-        IOptions<OrderAutomationOptions>? automationOptions = null)
+        IOptions<OrderAutomationOptions>? automationOptions = null,
+        ILogger<OrderService>? logger = null)
     {
         _productRepository = productRepo;
         _orderRepository = orderRepo;
@@ -91,6 +94,7 @@ public class OrderService :IOrderService
         _orderSettlementService = orderSettlementService;
         _platformWalletRepository = platformWalletRepository;
         _vnPayPaymentTimeoutMinutes = Math.Max(1, automationOptions?.Value?.VnPayPaymentTimeoutMinutes ?? 15);
+        _logger = logger ?? NullLogger<OrderService>.Instance;
     }
 
     private static bool IsAwaitingOnlinePayment(Order order) =>
@@ -146,7 +150,7 @@ public class OrderService :IOrderService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[Dispatch] Failed to send immediate offer for order {orderId}: {ex.Message}");
+            _logger.LogWarning(ex, "Failed to send immediate dispatch offer for OrderId={OrderId}", orderId);
         }
     }
 
@@ -896,8 +900,11 @@ public class OrderService :IOrderService
     }
         catch (Exception ex)
         {
-            Console.WriteLine($"[Notification] Error sending notification: {ex.Message}");
-            Console.WriteLine($"[Notification] Stack trace: {ex.StackTrace}");
+            _logger.LogWarning(
+                ex,
+                "Failed to send order-created notifications for OrderId={OrderId}, OrderCode={OrderCode}",
+                order.Id,
+                order.OrderCode);
         }
 
         return Result<CreateOrderResponseDto>.Success(new CreateOrderResponseDto
@@ -1036,13 +1043,12 @@ public class OrderService :IOrderService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[ERROR] GetOrderDetailAsync failed: {ex.Message}");
-            Console.WriteLine($"[ERROR] StackTrace: {ex.StackTrace}");
-            if (ex.InnerException != null)
-            {
-                Console.WriteLine($"[ERROR] InnerException: {ex.InnerException.Message}");
-            }
-            return HttpErrors.InternalServerError<OrderDetailResponse>("ORDER_ERROR", $"Lỗi: {ex.Message}");
+            _logger.LogError(
+                ex,
+                "Failed to retrieve order detail for OrderId={OrderId}, UserId={UserId}",
+                orderId,
+                userId);
+            return HttpErrors.InternalServerError<OrderDetailResponse>("ORDER_ERROR", "Không thể tải chi tiết đơn hàng.");
         }
     }   
     public async Task<Result> CancelOrderByCustomerAsync(Guid userId,Guid orderId, CancelOrderRequestDto request)
@@ -1817,7 +1823,11 @@ public class OrderService :IOrderService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error sending notification: {ex.Message}");
+            _logger.LogWarning(
+                ex,
+                "Failed to send VNPay payment notifications for OrderId={OrderId}, OrderCode={OrderCode}",
+                order.Id,
+                order.OrderCode);
         }
 
         await _notificationService.CreateNotificationAsync(order.CustomerId, new NotificationRequest
@@ -1968,7 +1978,11 @@ public class OrderService :IOrderService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[Notification] Failed to notify customer on unpaid cancel: {ex.Message}");
+            _logger.LogWarning(
+                ex,
+                "Failed to notify customer on unpaid VNPay cancellation for OrderId={OrderId}, OrderCode={OrderCode}",
+                order.Id,
+                order.OrderCode);
         }
     }
 
