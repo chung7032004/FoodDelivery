@@ -23,6 +23,10 @@ public interface IOrderService
         Guid orderId,
         long paidAmount,
         CancellationToken cancellationToken = default);
+    Task<Result<RetryVnPayPaymentResponseDto>> RetryVnPayPaymentAsync(
+        Guid customerId,
+        Guid orderId,
+        CancellationToken cancellationToken = default);
     Task<Result> CancelOrderByAdminAsync(Guid adminId, Guid orderId, CancelOrderRequestDto request);
     Task<Result> AssignShipperAsync(Guid adminId, Guid orderId, Guid shipperId);
     Task<Result> CancelOrderByRestaurantAsync(Guid userId, Guid orderId, CancelOrderRequestDto request);

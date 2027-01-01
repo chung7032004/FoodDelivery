@@ -9,4 +9,7 @@ public class OrderHistoryItemResponse
     public decimal ShippingFee {get; set;}
     public DateTime? EstimatedDeliveryTime {get; set;}
     public OrderStatus CurrentStatus { get; set; }
+    public PaymentMethod PaymentMethod { get; set; }
+    public PaymentStatus PaymentStatus { get; set; }
+    public DateTime? PaymentExpiresAt { get; set; }
 }

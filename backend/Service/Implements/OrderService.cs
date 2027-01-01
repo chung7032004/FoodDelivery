@@ -1,4 +1,5 @@
 using FoodDelivery.Common;
+using FoodDelivery.Common.Options;
 using FoodDelivery.DTOs.Order;
 using FoodDelivery.DTOs.Notification;
 using FoodDelivery.Entities;
@@ -14,6 +15,7 @@ using FoodDelivery.Service.Interfaces.IFinance;
 using FoodDelivery.Service.Interfaces.IModifiers;
 using FoodDelivery.Service.Interfaces.IShipping;
 using FoodDelivery.Service.Interfaces.IPayment;
+using Microsoft.Extensions.Options;
 
 namespace FoodDelivery.Service.Implementations;
 public class OrderService :IOrderService
@@ -39,6 +41,7 @@ public class OrderService :IOrderService
     private readonly IProductModifierResolver? _modifierResolver;
     private readonly IOrderSettlementService? _orderSettlementService;
     private readonly IPlatformWalletRepository? _platformWalletRepository;
+    private readonly int _vnPayPaymentTimeoutMinutes;
     private readonly IUnitOfWork _unitOfWork;
     public OrderService (
         IProductRepository productRepo,
@@ -62,7 +65,8 @@ public class OrderService :IOrderService
         IOrderChatService? orderChatService = null,
         IProductModifierResolver? modifierResolver = null,
         IOrderSettlementService? orderSettlementService = null,
-        IPlatformWalletRepository? platformWalletRepository = null)
+        IPlatformWalletRepository? platformWalletRepository = null,
+        IOptions<OrderAutomationOptions>? automationOptions = null)
     {
         _productRepository = productRepo;
         _orderRepository = orderRepo;
@@ -86,6 +90,26 @@ public class OrderService :IOrderService
         _modifierResolver = modifierResolver;
         _orderSettlementService = orderSettlementService;
         _platformWalletRepository = platformWalletRepository;
+        _vnPayPaymentTimeoutMinutes = Math.Max(1, automationOptions?.Value?.VnPayPaymentTimeoutMinutes ?? 15);
+    }
+
+    private static bool IsAwaitingOnlinePayment(Order order) =>
+        order.OrderDetail.PaymentMethod == PaymentMethod.VnPay
+        && order.OrderDetail.PaymentStatus == PaymentStatus.Unpaid;
+
+    private DateTime? ComputePaymentExpiresAt(
+        DateTime createdAtUtc,
+        OrderStatus status,
+        PaymentMethod paymentMethod,
+        PaymentStatus paymentStatus)
+    {
+        if (status != OrderStatus.Pending
+            || paymentMethod != PaymentMethod.VnPay
+            || paymentStatus != PaymentStatus.Unpaid)
+        {
+            return null;
+        }
+        return DateTime.SpecifyKind(createdAtUtc, DateTimeKind.Utc).AddMinutes(_vnPayPaymentTimeoutMinutes);
     }
 
     private async Task<decimal> GetCurrentPlatformFeeAsync()
@@ -836,6 +860,7 @@ public class OrderService :IOrderService
         if (transaction is not null)
             await transaction.CommitAsync();
 
+        var isAwaitingOnlinePayment = IsAwaitingOnlinePayment(order);
         try
     {
         var admins = await _userRepository.GetUsersByRoleAsync("admin");
@@ -843,24 +868,30 @@ public class OrderService :IOrderService
         {
             await _notificationService.CreateNotificationAsync(admin.Id, new NotificationRequest
             {
-                Title = "Đơn hàng mới",
-                Message = $"Khách hàng vừa đặt đơn #{order.OrderCode}. Tổng tiền: {order.TotalAmount:N0} VND",
+                Title = isAwaitingOnlinePayment ? "Đơn hàng mới (Chờ thanh toán VNPAY)" : "Đơn hàng mới",
+                Message = isAwaitingOnlinePayment
+                    ? $"Khách hàng vừa tạo đơn #{order.OrderCode} (chờ thanh toán VNPAY trong {_vnPayPaymentTimeoutMinutes} phút). Tổng tiền: {order.TotalAmount:N0} VND"
+                    : $"Khách hàng vừa đặt đơn #{order.OrderCode}. Tổng tiền: {order.TotalAmount:N0} VND",
                 Type = (int)NotificationType.ORDER,
                 Link = "/admin/orders"
             });
         }
 
-        //  Chỉ notify staff của quán đó
-        var restaurantRecipientIds = await _restaurantRepository.GetNotificationRecipientIdsAsync(restaurantId);
-        foreach (var recipientId in restaurantRecipientIds)
+        // Chỉ thông báo quán ngay đối với COD / Ví đã trừ tiền.
+        // Đơn VNPAY chưa thanh toán sẽ chỉ đẩy sang quán sau khi ProcessVnPayPaymentAsync xác nhận Paid.
+        if (!isAwaitingOnlinePayment)
         {
-            await _notificationService.CreateNotificationAsync(recipientId, new NotificationRequest
+            var restaurantRecipientIds = await _restaurantRepository.GetNotificationRecipientIdsAsync(restaurantId);
+            foreach (var recipientId in restaurantRecipientIds)
             {
-                Title = "Đơn hàng mới cần xử lý",
-                Message = $"Khách hàng vừa đặt đơn #{order.OrderCode}. Tổng tiền: {order.TotalAmount:N0} VND",
-                Type = (int)NotificationType.ORDER,
-                Link = "/restaurant/orders"
-            });
+                await _notificationService.CreateNotificationAsync(recipientId, new NotificationRequest
+                {
+                    Title = "Đơn hàng mới cần xử lý",
+                    Message = $"Khách hàng vừa đặt đơn #{order.OrderCode}. Tổng tiền: {order.TotalAmount:N0} VND",
+                    Type = (int)NotificationType.ORDER,
+                    Link = "/restaurant/orders"
+                });
+            }
         }
     }
         catch (Exception ex)
@@ -890,6 +921,14 @@ public class OrderService :IOrderService
         pageSize = pageSize > 100 ? 100 : pageSize < 1 ? 10 : pageSize;
         page = page < 1 ? 1 : page;
         var order = await _orderRepository.GetMyOrderAsync(customerId,page,pageSize);
+        foreach (var item in order)
+        {
+            item.PaymentExpiresAt = ComputePaymentExpiresAt(
+                item.CreatedAt,
+                item.CurrentStatus,
+                item.PaymentMethod,
+                item.PaymentStatus);
+        }
         var totalCount = await _orderRepository.GetTotalCountAsync(customerId);
         var responseMeta = new PaginationMeta(
             Page: page,
@@ -942,6 +981,11 @@ public class OrderService :IOrderService
                 ActualDeliveryTime = order.OrderDetail.ActualDeliveryTime,
                 PaymentMethod = order.OrderDetail.PaymentMethod,
                 PaymentStatus = order.OrderDetail.PaymentStatus,
+                PaymentExpiresAt = ComputePaymentExpiresAt(
+                    order.CreatedAt,
+                    order.OrderDetail.Status,
+                    order.OrderDetail.PaymentMethod,
+                    order.OrderDetail.PaymentStatus),
                 CurrentStatus =order.OrderDetail.Status,
                 CancelReason = order.OrderDetail.CancelReason,
                 Subtotal = order.Subtotal,
@@ -1023,6 +1067,8 @@ public class OrderService :IOrderService
             return HttpErrors.Forbidden("ORDER_FORBIDDEN", "Bạn không có quyền huỷ đơn hàng này");
         }
 
+        var wasAwaitingOnlinePayment = IsAwaitingOnlinePayment(order);
+
         return await ApplyTransitionAsync(
             order,
             OrderAction.CancelByCustomer,
@@ -1048,13 +1094,16 @@ public class OrderService :IOrderService
                     });
                 }
 
-                await NotifyRestaurantUsersAsync(currentOrder.RestaurantId, new NotificationRequest
+                if (!wasAwaitingOnlinePayment)
                 {
-                    Title = "Khách hàng đã hủy đơn",
-                    Message = $"Khách hàng đã hủy đơn #{currentOrder.OrderCode}. Lý do: {reason}",
-                    Type = (int)NotificationType.ORDER,
-                    Link = "/restaurant/orders"
-                });
+                    await NotifyRestaurantUsersAsync(currentOrder.RestaurantId, new NotificationRequest
+                    {
+                        Title = "Khách hàng đã hủy đơn",
+                        Message = $"Khách hàng đã hủy đơn #{currentOrder.OrderCode}. Lý do: {reason}",
+                        Type = (int)NotificationType.ORDER,
+                        Link = "/restaurant/orders"
+                    });
+                }
                 await NotifyAssignedShipperAsync(
                     currentOrder,
                     "Đơn hàng đã bị hủy",
@@ -1204,6 +1253,12 @@ public class OrderService :IOrderService
         {
             return HttpErrors.Forbidden("FORBIDDEN", "Bạn không có quyền thực hiện hành động này.");
         }
+        if (IsAwaitingOnlinePayment(order))
+        {
+            return HttpErrors.BadRequest(
+                "PAYMENT_PENDING",
+                "Đơn hàng VNPAY chưa được thanh toán. Vui lòng chờ khách hàng hoàn tất thanh toán.");
+        }
         var confirmResult = await ApplyTransitionAsync(
             order,
             action: OrderAction.Confirm,
@@ -1242,6 +1297,8 @@ public class OrderService :IOrderService
         }
         if (order.OrderDetail.Status != OrderStatus.Pending)
             return HttpErrors.BadRequest("INVALID_STATUS", $"Không thể báo hết món ở trạng thái {order.OrderDetail.Status}.");
+        if (IsAwaitingOnlinePayment(order))
+            return HttpErrors.BadRequest("PAYMENT_PENDING", "Đơn hàng VNPAY chưa được thanh toán.");
 
         var requestedIds = request.RemovedProductIds?.Where(id => id != Guid.Empty).ToHashSet()
             ?? new HashSet<Guid>();
@@ -1343,6 +1400,9 @@ public class OrderService :IOrderService
 
         if (!await IsUserInRestaurantAsync(userId, order.RestaurantId, actor.Value))
             return HttpErrors.Forbidden("FORBIDDEN", "Bạn không thuộc nhà hàng của đơn hàng này.");
+
+        if (IsAwaitingOnlinePayment(order))
+            return HttpErrors.BadRequest("PAYMENT_PENDING", "Đơn hàng VNPAY chưa được thanh toán.");
 
         var requestedIds = request.RemovedProductIds?.Where(id => id != Guid.Empty).ToHashSet();
         if (requestedIds == null || requestedIds.Count == 0)
@@ -1455,6 +1515,10 @@ public class OrderService :IOrderService
         if (!await IsUserInRestaurantAsync(userId, order.RestaurantId, actorRole.Value))
         {
             return HttpErrors.Forbidden("FORBIDDEN", "Bạn không thuộc nhà hàng này.");            
+        }
+        if (IsAwaitingOnlinePayment(order))
+        {
+            return HttpErrors.BadRequest("PAYMENT_PENDING", "Đơn hàng VNPAY chưa được thanh toán.");
         }
         return await ApplyTransitionAsync(
             order,
@@ -1733,6 +1797,23 @@ public class OrderService :IOrderService
                 await _notificationService.CreateNotificationAsync(admin.Id, notificationRequest);
             }
 
+            if (!wasCancelled)
+            {
+                var restaurantRecipients = await _restaurantRepository.GetNotificationRecipientIdsAsync(order.RestaurantId, cancellationToken);
+                if (restaurantRecipients is not null)
+                {
+                    foreach (var recipientId in restaurantRecipients)
+                    {
+                        await _notificationService.CreateNotificationAsync(recipientId, new NotificationRequest
+                        {
+                            Title = "Đơn hàng mới cần xử lý",
+                            Message = $"Khách hàng đã thanh toán VNPAY cho đơn #{order.OrderCode}. Tổng tiền: {order.TotalAmount:N0} VND",
+                            Type = (int)NotificationType.ORDER,
+                            Link = "/restaurant/orders"
+                        });
+                    }
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -1750,6 +1831,145 @@ public class OrderService :IOrderService
         });
 
         return Result.Success();
+    }
+
+    public async Task<Result<RetryVnPayPaymentResponseDto>> RetryVnPayPaymentAsync(
+        Guid customerId,
+        Guid orderId,
+        CancellationToken cancellationToken = default)
+    {
+        var order = await _orderRepository.GetOrderById(orderId);
+        if (order?.OrderDetail is null)
+            return HttpErrors.NotFound<RetryVnPayPaymentResponseDto>("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng.");
+
+        if (order.CustomerId != customerId)
+            return HttpErrors.Forbidden<RetryVnPayPaymentResponseDto>("FORBIDDEN", "Bạn không có quyền thanh toán đơn hàng này.");
+
+        if (order.OrderDetail.PaymentMethod != PaymentMethod.VnPay)
+            return HttpErrors.BadRequest<RetryVnPayPaymentResponseDto>("INVALID_PAYMENT_METHOD", "Đơn hàng này không sử dụng phương thức thanh toán VNPAY.");
+
+        if (order.OrderDetail.PaymentStatus == PaymentStatus.Paid)
+            return HttpErrors.BadRequest<RetryVnPayPaymentResponseDto>("ALREADY_PAID", "Đơn hàng này đã được thanh toán thành công.");
+
+        if (order.OrderDetail.Status != OrderStatus.Pending || order.OrderDetail.PaymentStatus != PaymentStatus.Unpaid)
+            return HttpErrors.BadRequest<RetryVnPayPaymentResponseDto>("ORDER_NOT_PAYABLE", "Đơn hàng không còn ở trạng thái chờ thanh toán.");
+
+        var nowUtc = DateTime.UtcNow;
+        var expiresAt = DateTime.SpecifyKind(order.CreatedAt, DateTimeKind.Utc).AddMinutes(_vnPayPaymentTimeoutMinutes);
+
+        if (nowUtc >= expiresAt)
+        {
+            var expiredReason = $"Đơn hàng tự động hủy do quá hạn thanh toán VNPAY ({_vnPayPaymentTimeoutMinutes} phút).";
+            await CancelUnpaidVnPayOrderAsync(order, expiredReason, nowUtc, cancellationToken);
+            return HttpErrors.BadRequest<RetryVnPayPaymentResponseDto>(
+                "PAYMENT_EXPIRED",
+                $"Đơn hàng #{order.OrderCode} đã quá hạn thanh toán ({_vnPayPaymentTimeoutMinutes} phút) và đã được tự động hủy.");
+        }
+
+        // Pre-flight check BEFORE redirecting to VNPay:
+        // Prevents charging customers at minute 14 if the restaurant closed or ran out of items in the meantime.
+        var restaurant = await _restaurantRepository.GetByIdAsync(order.RestaurantId);
+        if (restaurant is null || !restaurant.IsOpen)
+        {
+            var closeMessage = restaurant?.ClosingMessage ?? "Nhà hàng vừa tạm ngưng nhận đơn trước khi bạn hoàn tất thanh toán.";
+            var cancelReason = $"Đơn hàng đã hủy trước khi thanh toán: {closeMessage}";
+            await CancelUnpaidVnPayOrderAsync(order, cancelReason, nowUtc, cancellationToken);
+            return HttpErrors.Conflict<RetryVnPayPaymentResponseDto>(
+                "RESTAURANT_CLOSED_BEFORE_PAYMENT",
+                $"Rất tiếc, nhà hàng vừa đóng cửa trước khi bạn thanh toán ({closeMessage}). Đơn #{order.OrderCode} đã được hủy và bạn chưa bị trừ tiền.");
+        }
+
+        var activeItems = order.OrderItems.Where(item => !item.IsRemoved).ToList();
+        var unavailableNames = new List<string>();
+        foreach (var item in activeItems)
+        {
+            var liveProduct = await _productRepository.GetByIdAsync(item.ProductId);
+            if (liveProduct is null || !liveProduct.IsAvailable)
+            {
+                unavailableNames.Add(item.ProductName);
+            }
+        }
+
+        if (unavailableNames.Count > 0)
+        {
+            var joinedNames = string.Join(", ", unavailableNames.Distinct());
+            var cancelReason = $"Đơn hàng đã hủy trước khi thanh toán vì món đã hết hàng ({joinedNames}).";
+            await CancelUnpaidVnPayOrderAsync(order, cancelReason, nowUtc, cancellationToken);
+            return HttpErrors.Conflict<RetryVnPayPaymentResponseDto>(
+                "ITEMS_UNAVAILABLE_BEFORE_PAYMENT",
+                $"Rất tiếc, món '{joinedNames}' vừa hết hàng trước khi bạn thanh toán. Đơn #{order.OrderCode} đã được hủy để bạn không bị trừ tiền oan.");
+        }
+
+        var httpContext = _httpContextAccessor.HttpContext;
+        if (httpContext is null)
+            return HttpErrors.BadRequest<RetryVnPayPaymentResponseDto>("HTTP_CONTEXT_UNAVAILABLE", "Không thể khởi tạo phiên thanh toán VNPAY.");
+
+        var gateway = _paymentGatewayResolver.GetGateway(PaymentMethod.VnPay);
+        var paymentUrl = await gateway.CreatePaymentUrlAsync(order, httpContext);
+        if (string.IsNullOrWhiteSpace(paymentUrl))
+            return HttpErrors.BadRequest<RetryVnPayPaymentResponseDto>("PAYMENT_URL_FAILED", "Không thể tạo lại đường dẫn thanh toán VNPAY.");
+
+        return Result<RetryVnPayPaymentResponseDto>.Success(new RetryVnPayPaymentResponseDto
+        {
+            OrderId = order.Id,
+            OrderCode = order.OrderCode,
+            PaymentUrl = paymentUrl,
+            PaymentExpiresAt = expiresAt
+        });
+    }
+
+    private async Task CancelUnpaidVnPayOrderAsync(
+        Order order,
+        string cancelReason,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await _unitOfWork.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            order.OrderDetail.Status = OrderStatus.Cancelled;
+            order.OrderDetail.CancelReason = cancelReason;
+            order.UpdatedAt = nowUtc;
+
+            await _orderRepository.AddOrderHistoryAsync(new OrderStatusHistory
+            {
+                OrderId = order.Id,
+                Status = OrderStatus.Cancelled,
+                ActionBy = OrderActionBy.System,
+                ChangeByUserId = order.CustomerId,
+                ChangedAt = nowUtc,
+                Note = cancelReason
+            });
+
+            if (_voucherService is not null)
+                await _voucherService.ReleaseForOrderAsync(order.Id, cancellationToken);
+
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+
+        if (_orderChatService is not null)
+            await _orderChatService.NotifyOrderStateChangedAsync(order.Id, OrderStatus.Cancelled, cancellationToken);
+
+        try
+        {
+            await _notificationService.CreateNotificationAsync(order.CustomerId, new NotificationRequest
+            {
+                Title = "Đơn hàng chưa thanh toán đã được hủy",
+                Message = $"Đơn #{order.OrderCode}: {cancelReason}",
+                Type = (int)NotificationType.ORDER,
+                Link = "/account?tab=orders"
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Notification] Failed to notify customer on unpaid cancel: {ex.Message}");
+        }
     }
 
     public async Task<Result> AssignShipperAsync(Guid adminId, Guid orderId, Guid shipperId)

@@ -1,6 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MapPin, MessageCircle, Package, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, CreditCard, Loader2, MapPin, MessageCircle, Package, RefreshCw } from "lucide-react";
 import { OrderChatModal } from "@/components/modals/OrderChatModal";
 import { OrderDeliveryHistoryModal } from "@/components/modals/OrderDeliveryHistoryModal";
 import { OrderLiveTrackingModal } from "@/components/modals/OrderLiveTrackingModal";
@@ -11,7 +11,7 @@ import { getImageUrl } from "@/utils/image";
 import { orderService, type OrderDetail, type OrderHistoryItem } from "@/services/order.service";
 import { reviewService, type OrderItemReviewRequest } from "@/services/review.service";
 import { ORDER_CHAT_CHANNEL, type OrderChatChannel } from "@/types";
-import { appToast } from "@/utils/toast";
+import { appToast, getApiErrorMessage } from "@/utils/toast";
 
 const PAGE_SIZE = 5;
 const CUSTOMER_CANCEL_SUGGESTIONS = [
@@ -64,6 +64,24 @@ function getErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+function isAwaitingVnPayPayment(order: {
+  currentStatus: number | string;
+  paymentMethod?: number | string;
+  paymentStatus?: number | string;
+}): boolean {
+  const isPending = ["1", "Pending"].includes(String(order.currentStatus));
+  const isVnPay = ["3", "VnPay"].includes(String(order.paymentMethod ?? ""));
+  const isUnpaid = ["0", "Unpaid"].includes(String(order.paymentStatus ?? ""));
+  return isPending && isVnPay && isUnpaid;
+}
+
+function formatRemainingCountdown(remainingSeconds: number): string {
+  const safe = Math.max(0, Math.floor(remainingSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 export function OrdersTab() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
@@ -76,6 +94,30 @@ export function OrdersTab() {
     code: string;
     channel: OrderChatChannel;
   } | null>(null);
+  const [retryingOrderId, setRetryingOrderId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const retryVnPayMutation = useMutation({
+    mutationFn: (orderId: string) => orderService.retryVnPayPayment(orderId),
+    onMutate: (orderId) => {
+      setRetryingOrderId(orderId);
+    },
+    onSuccess: (res) => {
+      if (!res.isSuccess || !res.data?.paymentUrl) {
+        appToast.error(res.message ?? "Không thể tạo lại liên kết thanh toán VNPAY.");
+        void queryClient.invalidateQueries({ queryKey: ["my-order-history"] });
+        setRetryingOrderId(null);
+        return;
+      }
+      appToast.info("Đang chuyển hướng tới cổng thanh toán VNPAY...");
+      window.location.href = res.data.paymentUrl;
+    },
+    onError: (error) => {
+      appToast.error(getApiErrorMessage(error, "Không thể thanh toán lại đơn hàng này."));
+      void queryClient.invalidateQueries({ queryKey: ["my-order-history"] });
+      setRetryingOrderId(null);
+    },
+  });
 
   const cancelMutation = useMutation({
     mutationFn: ({ orderId, reason }: { orderId: string; reason: string }) =>
@@ -123,6 +165,17 @@ export function OrdersTab() {
   });
 
   const orders = historyQuery.data?.data?.data ?? [];
+  const hasAwaitingVnPay = orders.some((order) => isAwaitingVnPayPayment(order));
+
+  useEffect(() => {
+    if (!hasAwaitingVnPay) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasAwaitingVnPay]);
+
   const pagination = historyQuery.data?.data?.meta;
   const totalPages = Math.max(1, pagination?.totalPages ?? 1);
   const detail = detailQuery.data?.data ?? null;
@@ -204,6 +257,9 @@ export function OrdersTab() {
                 onOpenChat={(orderId, orderCode, channel) => {
                   setChatOrder({ id: orderId, code: orderCode, channel });
                 }}
+                nowMs={nowMs}
+                isRetryingPayment={retryingOrderId === order.orderId}
+                onRetryPayment={(orderId) => retryVnPayMutation.mutate(orderId)}
               />
             ))}
           </div>
@@ -318,6 +374,9 @@ function OrderRow({
   onCancel,
   onReview,
   onOpenChat,
+  nowMs,
+  isRetryingPayment,
+  onRetryPayment,
 }: {
   order: OrderHistoryItem;
   expanded: boolean;
@@ -329,8 +388,22 @@ function OrderRow({
   onCancel: (orderId: string, orderCode: string) => void;
   onReview: (orderId: string) => void;
   onOpenChat: (orderId: string, orderCode: string, channel: OrderChatChannel) => void;
+  nowMs: number;
+  isRetryingPayment: boolean;
+  onRetryPayment: (orderId: string) => void;
 }) {
-  const status = getStatus(order.currentStatus);
+  const awaitingVnPay = isAwaitingVnPayPayment(order);
+  const expiresAtMs = awaitingVnPay
+    ? order.paymentExpiresAt
+      ? new Date(order.paymentExpiresAt).getTime()
+      : new Date(order.createdAt).getTime() + 15 * 60 * 1000
+    : null;
+  const remainingSeconds = expiresAtMs !== null ? Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000)) : 0;
+  const isPaymentWindowExpired = awaitingVnPay && remainingSeconds <= 0;
+
+  const status = awaitingVnPay
+    ? { label: "Chờ thanh toán VNPAY", className: "bg-red-50 text-red-700 border border-red-200" }
+    : getStatus(order.currentStatus);
   const canCancel = ["1", "2", "3", "Pending", "WaitingCustomerDecision", "Confirmed"]
     .includes(String(order.currentStatus));
   const isWaitingDecision =
@@ -351,8 +424,36 @@ function OrderRow({
             <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${status.className}`}>{status.label}</span>
           </div>
           <p className="text-sm text-muted">Đặt lúc {formatDate(order.createdAt)}</p>
-          {order.estimatedDeliveryTime && <p className="text-xs text-muted">Dự kiến giao: {formatDate(order.estimatedDeliveryTime)}</p>}
+          {awaitingVnPay && (
+            <p className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+              <Clock size={13} className="shrink-0 text-amber-600" />
+              {isPaymentWindowExpired
+                ? "Đã quá hạn thanh toán 15 phút — đơn đang chờ hệ thống tự động hủy."
+                : `Còn ${formatRemainingCountdown(remainingSeconds)} để thanh toán lại VNPAY (quá hạn đơn tự động hủy).`}
+            </p>
+          )}
+          {!awaitingVnPay && order.estimatedDeliveryTime && <p className="text-xs text-muted">Dự kiến giao: {formatDate(order.estimatedDeliveryTime)}</p>}
           <div className="flex flex-wrap items-center gap-2 pt-1">
+            {awaitingVnPay && !isPaymentWindowExpired && (
+              <button
+                type="button"
+                disabled={isRetryingPayment}
+                onClick={() => onRetryPayment(order.orderId)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#fb6900] px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-[#e05d00] disabled:opacity-60"
+              >
+                {isRetryingPayment ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    Đang tạo link VNPAY...
+                  </>
+                ) : (
+                  <>
+                    <CreditCard size={14} />
+                    Thanh toán lại VNPAY
+                  </>
+                )}
+              </button>
+            )}
             {isWaitingDecision && (
               <button
                 type="button"
@@ -362,26 +463,28 @@ function OrderRow({
                 Phản hồi đề xuất của nhà hàng
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => onOpenChat(order.orderId, order.orderCode, preferredChannel)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
-                isWaitingDecision
-                  ? "bg-orange-600 text-white hover:bg-orange-700"
+            {!awaitingVnPay && (
+              <button
+                type="button"
+                onClick={() => onOpenChat(order.orderId, order.orderCode, preferredChannel)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                  isWaitingDecision
+                    ? "bg-orange-600 text-white hover:bg-orange-700"
+                    : isTerminal
+                      ? "border border-slate-200 text-slate-600 hover:bg-slate-50"
+                      : "border border-orange-200 bg-orange-50/70 text-orange-700 hover:bg-orange-100"
+                }`}
+              >
+                <MessageCircle size={14} />
+                {isWaitingDecision
+                  ? "Chat với nhà hàng"
                   : isTerminal
-                    ? "border border-slate-200 text-slate-600 hover:bg-slate-50"
-                    : "border border-orange-200 bg-orange-50/70 text-orange-700 hover:bg-orange-100"
-              }`}
-            >
-              <MessageCircle size={14} />
-              {isWaitingDecision
-                ? "Chat với nhà hàng"
-                : isTerminal
-                  ? "Lịch sử chat"
-                  : preferredChannel === ORDER_CHAT_CHANNEL.CUSTOMER_SHIPPER
-                    ? "Chat tài xế / quán"
-                    : "Nhắn tin"}
-            </button>
+                    ? "Lịch sử chat"
+                    : preferredChannel === ORDER_CHAT_CHANNEL.CUSTOMER_SHIPPER
+                      ? "Chat tài xế / quán"
+                      : "Nhắn tin"}
+              </button>
+            )}
             {canCancel && (
               <button
                 type="button"
