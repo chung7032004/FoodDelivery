@@ -16,6 +16,7 @@ import {
   type WalletTransactionResponse,
   type WithdrawalRequestDto,
 } from '@/services/wallet.service';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 const PAGE_SIZE = 8;
@@ -104,12 +105,14 @@ export function WalletTab() {
   const [withdrawNote, setWithdrawNote] = useState('');
   const [submittingWithdraw, setSubmittingWithdraw] = useState(false);
 
-  const loadWallet = async (nextPage: number) => {
+  const loadWallet = async (nextPage: number, silent = false) => {
     try {
-      if (nextPage === 1) {
-        setLoading(true);
-      } else {
-        setLoadingMore(true);
+      if (!silent) {
+        if (nextPage === 1) {
+          setLoading(true);
+        } else {
+          setLoadingMore(true);
+        }
       }
 
       const [balanceResponse, historyResponse, topUpsRes, withdrawalsRes] = await Promise.all([
@@ -131,17 +134,25 @@ export function WalletTab() {
       setWithdrawals(withdrawalsRes?.data?.data ?? []);
       setError('');
     } catch (requestError) {
-      const message = requestError instanceof Error ? requestError.message : 'Không thể tải thông tin ví.';
-      setError(message);
+      if (!silent) {
+        const message = requestError instanceof Error ? requestError.message : 'Không thể tải thông tin ví.';
+        setError(message);
+      }
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (!silent) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   };
 
   useEffect(() => {
     void loadWallet(1);
   }, []);
+
+  useRealtimeRefresh(['wallet', 'orders'], () => {
+    void loadWallet(page, true);
+  });
 
   const summary = useMemo(() => {
     const incoming = transactions
@@ -192,6 +203,7 @@ export function WalletTab() {
       setTopUpNote('');
       setActiveAction('none');
       setHistoryTab('topups');
+      invalidateTopics(['wallet', 'admin']);
       await loadWallet(1);
     } catch (err) {
       appToast.error(getApiErrorMessage(err, 'Không thể tạo lệnh nạp tiền.'));
@@ -237,6 +249,7 @@ export function WalletTab() {
       setWithdrawNote('');
       setActiveAction('none');
       setHistoryTab('withdrawals');
+      invalidateTopics(['wallet', 'admin']);
       await loadWallet(1);
     } catch (err) {
       appToast.error(getApiErrorMessage(err, 'Không thể tạo yêu cầu rút tiền.'));

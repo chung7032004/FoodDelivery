@@ -6,6 +6,7 @@ import { ConfirmationModal } from '@/components/modals/ConfirmationModal';
 import { EmptyState, LoadingState, PageHeader, Panel } from '@/components/admin/AdminUI';
 import Input, { type InputProps } from '@/components/ui/Input';
 import { categoryService, CategoryResponse } from '@/services/category.service';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import { getImageUrl } from '@/utils/image';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
@@ -52,6 +53,10 @@ export default function AdminCategoriesPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useRealtimeRefresh(['catalog', 'admin'], () => {
+    void load();
+  });
 
   const filteredItems = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -101,6 +106,7 @@ export default function AdminCategoriesPage() {
         appToast.success(`Đã thêm danh mục "${form.name.trim()}".`);
       }
       setShowForm(false);
+      invalidateTopics(['catalog', 'admin']);
       await load();
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể lưu danh mục.');
@@ -117,6 +123,7 @@ export default function AdminCategoriesPage() {
       await categoryService.remove(category.id);
       setDeleting(null);
       appToast.success(`Đã xóa danh mục "${category.name}".`);
+      invalidateTopics(['catalog', 'admin']);
       await load();
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể xóa danh mục.');

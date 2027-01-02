@@ -65,7 +65,7 @@ export function HomePage() {
           imageUrl: category.imageUrl,
         }));
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: 30_000,
   });
 
   const {

@@ -16,6 +16,7 @@ import { adminService } from '@/services/admin.service';
 import { categoryService } from '@/services/category.service';
 import { productService } from '@/services/product.service';
 import { restaurantService } from '@/services/restaurant.service';
+import { useRealtimeRefresh } from '@/services/realtimeSync';
 import {
   LoadingState,
   PageHeader,
@@ -55,9 +56,9 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const fetchDashboardData = useCallback(async (showToastOnError = false) => {
-    setLoading(true);
-    setError('');
+  const fetchDashboardData = useCallback(async (showToastOnError = false, silent = false) => {
+    if (!silent) setLoading(true);
+    if (!silent) setError('');
     try {
       const [
         users,
@@ -95,18 +96,25 @@ export default function AdminDashboardPage() {
         pendingAppeals: Array.isArray(appeals) ? appeals.length : 0,
         reviews: reviews?.meta?.totalCount || 0,
       });
+      setError('');
     } catch (err) {
-      const message = getApiErrorMessage(err, 'Không thể tải dữ liệu tổng quan. Vui lòng thử lại sau.');
-      setError(message);
-      if (showToastOnError) appToast.error(message);
+      if (!silent) {
+        const message = getApiErrorMessage(err, 'Không thể tải dữ liệu tổng quan. Vui lòng thử lại sau.');
+        setError(message);
+        if (showToastOnError) appToast.error(message);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void fetchDashboardData(false);
+    void fetchDashboardData(false, false);
   }, [fetchDashboardData]);
+
+  useRealtimeRefresh(['all'], () => {
+    void fetchDashboardData(false, true);
+  });
 
   const activeUserRate = stats.users > 0 ? Math.round((stats.activeUsers / stats.users) * 100) : 0;
   const completedOrderRate = stats.orders > 0 ? Math.round((stats.completedOrders / stats.orders) * 100) : 0;

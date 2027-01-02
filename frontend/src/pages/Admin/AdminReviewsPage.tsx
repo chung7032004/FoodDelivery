@@ -10,6 +10,7 @@ import {
 } from '@/components/admin/AdminUI';
 import { ConfirmationModal } from '@/components/modals/ConfirmationModal';
 import { AdminReview, adminService, PagedResult } from '@/services/admin.service';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 export default function AdminReviewsPage() {
@@ -22,9 +23,9 @@ export default function AdminReviewsPage() {
   const [deletingReview, setDeletingReview] = useState<AdminReview | null>(null);
   const [error, setError] = useState('');
 
-  const loadReviews = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const loadReviews = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    if (!silent) setError('');
     try {
       const data = await adminService.getReviews({
         rating: ratingFilter,
@@ -33,16 +34,21 @@ export default function AdminReviewsPage() {
         pageSize: 10,
       });
       setResult(data);
+      setError('');
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Không thể tải danh sách đánh giá.'));
+      if (!silent) setError(getApiErrorMessage(err, 'Không thể tải danh sách đánh giá.'));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [ratingFilter, hiddenFilter, page]);
 
   useEffect(() => {
-    void loadReviews();
+    void loadReviews(false);
   }, [loadReviews]);
+
+  useRealtimeRefresh(['reviews', 'admin'], () => {
+    void loadReviews(true);
+  });
 
   async function handleHideReview(review: AdminReview) {
     setProcessingId(review.id);
@@ -50,7 +56,8 @@ export default function AdminReviewsPage() {
     try {
       await adminService.hideReview(review.id);
       appToast.info('Đã ẩn đánh giá khỏi trang công khai.');
-      await loadReviews();
+      invalidateTopics(['reviews', 'admin']);
+      await loadReviews(true);
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể ẩn đánh giá.');
       setError(message);
@@ -67,7 +74,8 @@ export default function AdminReviewsPage() {
       await adminService.deleteReview(review.id);
       setDeletingReview(null);
       appToast.success('Đã xóa vĩnh viễn đánh giá.');
-      await loadReviews();
+      invalidateTopics(['reviews', 'admin']);
+      await loadReviews(true);
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể xóa đánh giá.');
       setError(message);

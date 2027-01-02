@@ -22,6 +22,7 @@ import {
   StatCard,
 } from "@/components/admin/AdminUI";
 import { financeService } from "@/services/finance.service";
+import { useRealtimeRefresh } from "@/services/realtimeSync";
 import type {
   OrderSettlementDto,
   PlatformFinanceSummaryDto,
@@ -112,9 +113,9 @@ export default function AdminFinancePage() {
   const [withdrawalRefOrReason, setWithdrawalRefOrReason] = useState("");
   const [processingReview, setProcessingReview] = useState(false);
 
-  const loadFinanceData = useCallback(async (showToastOnError = false) => {
-    setLoading(true);
-    setError("");
+  const loadFinanceData = useCallback(async (showToastOnError = false, silent = false) => {
+    if (!silent) setLoading(true);
+    if (!silent) setError("");
     try {
       const [summaryRes, txRes, settlementRes, debtRes, topUpsRes, withdrawalsRes] = await Promise.all([
         financeService.getSummary(),
@@ -130,22 +131,31 @@ export default function AdminFinancePage() {
       setShipperDebts(debtRes ?? []);
       setAdminTopUps(topUpsRes.data ?? []);
       setAdminWithdrawals(withdrawalsRes.data ?? []);
-      setRestaurantRatePct(String(Math.round(summaryRes.restaurantCommissionRate * 10000) / 100));
-      setShipperRatePct(String(Math.round(summaryRes.shipperCommissionRate * 10000) / 100));
-      setPlatformFeeInput(String(summaryRes.platformFeePerOrder));
-      setCodCreditLimitInput(String(summaryRes.shipperCodCreditLimit));
+      setError("");
+      if (!silent) {
+        setRestaurantRatePct(String(Math.round(summaryRes.restaurantCommissionRate * 10000) / 100));
+        setShipperRatePct(String(Math.round(summaryRes.shipperCommissionRate * 10000) / 100));
+        setPlatformFeeInput(String(summaryRes.platformFeePerOrder));
+        setCodCreditLimitInput(String(summaryRes.shipperCodCreditLimit));
+      }
     } catch (err) {
-      const msg = getApiErrorMessage(err, "Không thể tải dữ liệu tài chính nền tảng.");
-      setError(msg);
-      if (showToastOnError) appToast.error(msg);
+      if (!silent) {
+        const msg = getApiErrorMessage(err, "Không thể tải dữ liệu tài chính nền tảng.");
+        setError(msg);
+        if (showToastOnError) appToast.error(msg);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadFinanceData(false);
+    void loadFinanceData(false, false);
   }, [loadFinanceData]);
+
+  useRealtimeRefresh(["wallet", "orders", "admin"], () => {
+    void loadFinanceData(false, true);
+  });
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();

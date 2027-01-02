@@ -20,6 +20,7 @@ import { ShipperLayout } from './ShipperLayout';
 import { EmptyState, LoadingState, PageHeader, Panel, StatCard } from '@/components/admin/AdminUI';
 import { ShipperOrder, ShipperProfile, ShipperStats, shipperService } from '@/services/shipper.service';
 import { trackingService } from '@/services/tracking.service';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import { CancelOrderModal } from '@/components/modals/CancelOrderModal';
 import { OrderChatModal } from '@/components/modals/OrderChatModal';
 import { ORDER_CHAT_CHANNEL, type ShipperCodWalletStatusDto } from '@/types';
@@ -197,6 +198,10 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
     };
   }, [load]);
 
+  useRealtimeRefresh(['orders', 'shipper', 'wallet'], () => {
+    void load(false);
+  });
+
   async function availability() {
     if (!profile) return;
     setBusy('availability');
@@ -252,7 +257,8 @@ export default function ShipperDashboardPage({ view = 'available' }: { view?: Vi
         setReleasingOrder(null);
         appToast.info(`Đã trả lại đơn #${order.orderCode} để hệ thống điều phối tài xế khác.`);
       }
-      await load();
+      invalidateTopics(['orders', 'shipper', 'wallet', 'admin']);
+      await load(false);
     } catch (actionError) {
       const message = getApiErrorMessage(actionError, 'Không thể cập nhật đơn hàng.');
       setError(message);

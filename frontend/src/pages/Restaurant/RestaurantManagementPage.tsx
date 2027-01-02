@@ -7,6 +7,7 @@ import { RestaurantLayout } from './RestaurantLayout';
 import { LoadingState, PageHeader, Panel } from '@/components/admin/AdminUI';
 import Input, { type InputProps } from '@/components/ui/Input';
 import { RestaurantProfile, restaurantService } from '@/services/restaurant.service';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 const emptyProfile: Omit<RestaurantProfile, 'id' | 'isOpen' | 'closingMessage'> = {
@@ -76,6 +77,10 @@ export default function RestaurantManagementPage() {
     };
   }, []);
 
+  useRealtimeRefresh(['restaurant'], () => {
+    void loadProfile(true);
+  });
+
   // Cập nhật thông tin hồ sơ nhà hàng
   async function handleUpdateProfile(event: FormEvent) {
     event.preventDefault();
@@ -119,6 +124,7 @@ export default function RestaurantManagementPage() {
       }
       setEditOpen(false);
       appToast.success('Đã cập nhật thông tin nhà hàng.');
+      invalidateTopics(['restaurant', 'catalog', 'admin']);
       await loadProfile();
     } catch (updateError) {
       const message = getApiErrorMessage(updateError, 'Không thể cập nhật thông tin nhà hàng.');
@@ -142,6 +148,7 @@ export default function RestaurantManagementPage() {
         await restaurantService.open();
         appToast.success('Nhà hàng đã mở cửa nhận đơn.');
       }
+      invalidateTopics(['restaurant', 'catalog', 'admin']);
       await loadProfile();
     } catch (statusError) {
       const message = getApiErrorMessage(statusError, 'Không thể cập nhật trạng thái nhận đơn.');

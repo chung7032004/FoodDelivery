@@ -17,6 +17,7 @@ import { LoadingState, PageHeader, Panel } from '@/components/admin/AdminUI';
 import { modifierService } from '@/services/modifier.service';
 import { productService } from '@/services/product.service';
 import { restaurantService } from '@/services/restaurant.service';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import type {
   ModifierGroupDto,
   ModifierSelectionType,
@@ -94,6 +95,10 @@ export default function RestaurantModifiersPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useRealtimeRefresh(['catalog', 'restaurant'], () => {
+    void loadData();
+  });
 
   const openCreateModal = () => {
     setEditingGroupId(null);
@@ -176,6 +181,7 @@ export default function RestaurantModifiersPage() {
 
       appToast.success(editingGroupId ? 'Đã cập nhật nhóm tùy chọn.' : 'Đã tạo nhóm tùy chọn mới.');
       setModalOpen(false);
+      invalidateTopics(['catalog', 'restaurant']);
       await loadData();
     } catch (err) {
       appToast.error(getApiErrorMessage(err, 'Không thể lưu nhóm tùy chọn.'));
@@ -195,6 +201,7 @@ export default function RestaurantModifiersPage() {
         return;
       }
       appToast.success(`Đã xóa nhóm "${group.name}".`);
+      invalidateTopics(['catalog', 'restaurant']);
       await loadData();
     } catch (err) {
       appToast.error(getApiErrorMessage(err, 'Không thể xóa nhóm tùy chọn.'));
@@ -218,6 +225,7 @@ export default function RestaurantModifiersPage() {
       appToast.success(
         updated.isAvailable ? `Đã bật lại "${updated.name}".` : `Đã tạm tắt "${updated.name}".`,
       );
+      invalidateTopics(['catalog', 'restaurant']);
     } catch (err) {
       appToast.error(getApiErrorMessage(err, 'Không thể đổi trạng thái tùy chọn.'));
     }
@@ -239,6 +247,7 @@ export default function RestaurantModifiersPage() {
       }
       appToast.success(`Đã gắn "${assignGroup.name}" cho ${selectedProductIds.size} món.`);
       setAssignGroup(null);
+      invalidateTopics(['catalog', 'restaurant']);
       await loadData();
     } catch (err) {
       appToast.error(getApiErrorMessage(err, 'Không thể cập nhật gán món ăn.'));

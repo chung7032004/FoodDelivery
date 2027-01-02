@@ -10,6 +10,7 @@ import {
 } from '@/components/admin/AdminUI';
 import Input from '@/components/ui/Input';
 import { AdminOrder, adminService, PagedResult } from '@/services/admin.service';
+import { useRealtimeRefresh } from '@/services/realtimeSync';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 const money = new Intl.NumberFormat('vi-VN', {
@@ -39,9 +40,9 @@ export default function AdminOrdersPage() {
   const [error, setError] = useState('');
 
   const fetchOrders = useCallback(
-    async (notifyOnError = false) => {
-      setLoading(true);
-      setError('');
+    async (notifyOnError = false, silent = false) => {
+      if (!silent) setLoading(true);
+      if (!silent) setError('');
       try {
         const data = await adminService.getOrders({
           searchCode: code.trim() || undefined,
@@ -50,20 +51,27 @@ export default function AdminOrdersPage() {
           pageSize: 10,
         });
         setResult(data);
+        setError('');
       } catch (err) {
-        const message = getApiErrorMessage(err, 'Không thể tải danh sách đơn hàng.');
-        setError(message);
-        if (notifyOnError) appToast.error(message);
+        if (!silent) {
+          const message = getApiErrorMessage(err, 'Không thể tải danh sách đơn hàng.');
+          setError(message);
+          if (notifyOnError) appToast.error(message);
+        }
       } finally {
-        setLoading(false);
+        if (!silent) setLoading(false);
       }
     },
     [code, status, page]
   );
 
   useEffect(() => {
-    void fetchOrders(false);
+    void fetchOrders(false, false);
   }, [fetchOrders]);
+
+  useRealtimeRefresh(['orders', 'admin'], () => {
+    void fetchOrders(false, true);
+  });
 
   return (
     <AdminLayout>

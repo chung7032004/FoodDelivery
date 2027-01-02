@@ -22,7 +22,7 @@ export function ListCategoryPage() {
         imageUrl: c.imageUrl,
       }));
     },
-    staleTime : 5 * 60 * 1000, // 5 phút — danh mục ít khi đổi
+    staleTime: 30_000,
   }); 
 
   return (

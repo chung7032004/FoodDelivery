@@ -17,6 +17,7 @@ import {
   type RestaurantApplication,
   type RestaurantApplicationStatus,
 } from '@/services/restaurant.service';
+import { emitRealtimeRefresh } from '@/services/realtimeSync';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 type StatusFilter = 'all' | RestaurantApplicationStatus;
@@ -69,6 +70,7 @@ export default function AdminRestaurantsPage() {
       setSelectedApplication(null);
       setRejectReason('');
       await queryClient.invalidateQueries({ queryKey: ['admin-restaurants'] });
+      emitRealtimeRefresh(['restaurant', 'roles', 'catalog', 'admin']);
       if (isApproved) {
         appToast.success(`Đã duyệt nhà hàng "${application.name}".`);
       } else {

@@ -14,8 +14,12 @@ export interface NotificationSummary {
 }
 
 export interface NotificationMessage {
+  id?: string;
   title: string;
   message: string;
+  type?: string;
+  isRead?: boolean;
+  createdAt?: string;
   link?: string | null;
 }
 

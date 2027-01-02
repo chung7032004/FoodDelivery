@@ -36,6 +36,7 @@ import {
   type VoucherScope,
 } from '@/services/voucher.service';
 import type { PagedResponse } from '@/types';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -170,6 +171,10 @@ export default function VoucherManagementPage({
     void loadVouchers();
   }, [loadVouchers]);
 
+  useRealtimeRefresh(['catalog', 'admin'], () => {
+    void loadVouchers();
+  });
+
   const items = result?.data ?? [];
   const activeCount = items.filter((v) => v.status === 'Active').length;
   const totalUses = items.reduce((sum, v) => sum + v.usedCount, 0);
@@ -269,6 +274,7 @@ export default function VoucherManagementPage({
           : `Đã tạo mã khuyến mãi ${form.code.trim().toUpperCase()}.`
       );
       setModalOpen(false);
+      invalidateTopics(['catalog', 'admin']);
       await loadVouchers();
     } catch (err) {
       appToast.error(getApiErrorMessage(err, 'Không thể lưu mã khuyến mãi.'));
@@ -288,6 +294,7 @@ export default function VoucherManagementPage({
           ? `Đã tạm dừng mã ${voucher.code}.`
           : `Đã kích hoạt lại mã ${voucher.code}.`
       );
+      invalidateTopics(['catalog', 'admin']);
       await loadVouchers();
     } catch (err) {
       appToast.error(getApiErrorMessage(err, 'Không thể cập nhật trạng thái mã.'));
@@ -303,6 +310,7 @@ export default function VoucherManagementPage({
       if (!res.isSuccess) throw new Error(res.message ?? 'Không thể xóa mã.');
       setDeleting(null);
       appToast.success(`Đã xóa mã khuyến mãi ${voucher.code}.`);
+      invalidateTopics(['catalog', 'admin']);
       await loadVouchers();
     } catch (err) {
       appToast.error(getApiErrorMessage(err, 'Không thể xóa mã khuyến mãi.'));

@@ -45,6 +45,7 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   isAuthReady: boolean;
   logout: () => Promise<void>;
+  refreshSession: () => Promise<boolean>;
 }
 
 // Form & validation state for Auth pages

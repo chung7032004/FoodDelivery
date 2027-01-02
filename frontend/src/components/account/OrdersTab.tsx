@@ -9,6 +9,7 @@ import { CancelOrderModal } from "@/components/modals/CancelOrderModal";
 import { OrderReviewModal } from "@/components/modals/OrderReviewModal";
 import { getImageUrl } from "@/utils/image";
 import { orderService, type OrderDetail, type OrderHistoryItem } from "@/services/order.service";
+import { emitRealtimeRefresh } from "@/services/realtimeSync";
 import { reviewService, type OrderItemReviewRequest } from "@/services/review.service";
 import { ORDER_CHAT_CHANNEL, type OrderChatChannel } from "@/types";
 import { appToast, getApiErrorMessage } from "@/utils/toast";
@@ -124,8 +125,12 @@ export function OrdersTab() {
       orderService.cancelOrder(orderId, reason),
     onSuccess: async () => {
       setCancellingOrder(null);
+      emitRealtimeRefresh(["orders", "wallet", "restaurant", "shipper", "admin"]);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["my-order-history"] }),
+        queryClient.invalidateQueries({ queryKey: ["my-order-detail"] }),
+        queryClient.invalidateQueries({ queryKey: ["wallet-balance"] }),
+        queryClient.invalidateQueries({ queryKey: ["wallet-history"] }),
       ]);
     },
   });
