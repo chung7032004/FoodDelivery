@@ -7,6 +7,7 @@ import { EmptyState, LoadingState, PageHeader, PaginationBar, Panel } from '@/co
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import { AdminUser, AdminUserDetail, adminService, PagedResult } from '@/services/admin.service';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import { getImageUrl } from '@/utils/image';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
@@ -40,9 +41,9 @@ export default function AdminUsersPage() {
   const [isRestrictingRole, setIsRestrictingRole] = useState(false);
 
   // Tải danh sách người dùng
-  const loadUsers = async (isMounted = true) => {
-    setLoading(true);
-    setError('');
+  const loadUsers = async (isMounted = true, silent = false) => {
+    if (!silent) setLoading(true);
+    if (!silent) setError('');
     try {
       const data = await adminService.getUsers({
         searchQuery: search.trim() || undefined,
@@ -50,21 +51,28 @@ export default function AdminUsersPage() {
         page,
         pageSize: 10,
       });
-      if (isMounted) setResult(data);
+      if (isMounted) {
+        setResult(data);
+        setError('');
+      }
     } catch {
-      if (isMounted) setError('Không thể tải danh sách tài khoản.');
+      if (isMounted && !silent) setError('Không thể tải danh sách tài khoản.');
     } finally {
-      if (isMounted) setLoading(false);
+      if (isMounted && !silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     let isSubscribed = true;
-    void loadUsers(isSubscribed);
+    void loadUsers(isSubscribed, false);
     return () => {
       isSubscribed = false;
     };
   }, [search, statusFilter, page]);
+
+  useRealtimeRefresh(['roles', 'admin'], () => {
+    void loadUsers(true, true);
+  });
 
   useEffect(() => {
     if (!selectedUserId) {
@@ -104,7 +112,8 @@ export default function AdminUsersPage() {
         appToast.success(`Đã mở khóa tài khoản ${user.fullName}.`);
       }
       setConfirmingUser(null);
-      await loadUsers();
+      invalidateTopics(['roles', 'admin']);
+      await loadUsers(true, true);
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể cập nhật trạng thái tài khoản.');
       setError(message);
@@ -122,7 +131,8 @@ export default function AdminUsersPage() {
       setDeletingUser(null);
       if (selectedUserId === user.id) setSelectedUserId(null);
       appToast.success(`Đã xóa tài khoản ${user.fullName}.`);
-      await loadUsers();
+      invalidateTopics(['roles', 'admin']);
+      await loadUsers(true, true);
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể xóa tài khoản.');
       setError(message);
@@ -149,7 +159,8 @@ export default function AdminUsersPage() {
       setAvatarFile(null);
       setIsEditing(false);
       appToast.success('Đã cập nhật thông tin tài khoản.');
-      await loadUsers();
+      invalidateTopics(['roles', 'admin']);
+      await loadUsers(true, true);
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể cập nhật tài khoản. Hãy kiểm tra email, số điện thoại và ảnh đại diện.');
       setDetailError(message);
@@ -171,7 +182,8 @@ export default function AdminUsersPage() {
       setRestrictingRole(null);
       setRestrictionReason('');
       appToast.warning(`Đã thu hồi quyền ${restrictingRole} của ${selectedUser.fullName}.`);
-      await loadUsers();
+      invalidateTopics(['roles', 'restaurant', 'shipper', 'admin']);
+      await loadUsers(true, true);
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể thu hồi quyền. Hãy kiểm tra lý do và thử lại.');
       setDetailError(message);

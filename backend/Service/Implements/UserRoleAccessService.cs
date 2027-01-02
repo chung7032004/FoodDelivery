@@ -122,6 +122,41 @@ public class UserRoleAccessService : IUserRoleAccessService
                 AppealResponse = latestAppeal?.AdminResponse
             };
         }).ToList();
+
+        if (!response.Any(item => item.RoleName.Equals("RestaurantOwner", StringComparison.OrdinalIgnoreCase)))
+        {
+            var ownedRestaurant = await _repository.GetOwnedRestaurantAsync(userId);
+            if (ownedRestaurant is not null
+                && ownedRestaurant.ApplicationStatus == RestaurantApplicationStatus.Approved
+                && !await _repository.HasUserRoleAsync(userId, RoleIds.RestaurantOwner))
+            {
+                response.Add(new UserRoleRestrictionResponse
+                {
+                    RestrictionId = ownedRestaurant.Id,
+                    RoleName = "RestaurantOwner",
+                    Reason = "Nhà hàng của bạn đã được duyệt nhưng tài khoản hiện chưa có quyền Chủ nhà hàng. Hãy gửi khiếu nại để admin kiểm tra và khôi phục quyền.",
+                    RestrictedAt = ownedRestaurant.UpdatedAt
+                });
+            }
+        }
+
+        if (!response.Any(item => item.RoleName.Equals("Shipper", StringComparison.OrdinalIgnoreCase)))
+        {
+            var shipper = await _repository.GetShipperByUserIdAsync(userId);
+            if (shipper is not null
+                && shipper.Status == ShipperStatus.Approved
+                && !await _repository.HasUserRoleAsync(userId, RoleIds.Shipper))
+            {
+                response.Add(new UserRoleRestrictionResponse
+                {
+                    RestrictionId = shipper.Id,
+                    RoleName = "Shipper",
+                    Reason = "Hồ sơ shipper của bạn đã được duyệt nhưng tài khoản hiện chưa có quyền Shipper. Hãy gửi khiếu nại để admin kiểm tra và khôi phục quyền.",
+                    RestrictedAt = shipper.UpdatedAt ?? shipper.ReviewedAt ?? shipper.CreatedAt
+                });
+            }
+        }
+
         return Result<List<UserRoleRestrictionResponse>>.Success(response);
     }
 
@@ -131,15 +166,25 @@ public class UserRoleAccessService : IUserRoleAccessService
             || request.Reason.Trim().Length < 10 || request.Reason.Trim().Length > 1000)
             return HttpErrors.BadRequest("INVALID_APPEAL", "Nội dung khiếu nại phải từ 10 đến 1000 ký tự.");
 
-        var restriction = await _repository.GetActiveRestrictionForAppealAsync(userId, request.RoleName);
+        var canonicalRoleName = RestrictableRoles.FirstOrDefault(name =>
+            name.Equals(request.RoleName.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (canonicalRoleName == null)
+            return HttpErrors.BadRequest("ROLE_NOT_RESTRICTABLE", "Chỉ có thể khiếu nại quyền Shipper hoặc RestaurantOwner.");
+
+        var restriction = await _repository.GetActiveRestrictionForAppealAsync(userId, canonicalRoleName);
         if (restriction == null)
-            return HttpErrors.NotFound("ACTIVE_RESTRICTION_NOT_FOUND", "Không tìm thấy quyền đang bị thu hồi để khiếu nại.");
+        {
+            restriction = await TryCreateMissingRoleRestrictionAsync(userId, canonicalRoleName);
+            if (restriction == null)
+                return HttpErrors.NotFound("ACTIVE_RESTRICTION_NOT_FOUND", "Không tìm thấy quyền đang bị thu hồi để khiếu nại.");
+        }
         if (restriction.Appeals.Any(appeal => appeal.Status == RoleAppealStatus.Pending))
             return HttpErrors.BadRequest("APPEAL_ALREADY_PENDING", "Khiếu nại của quyền này đang chờ admin xử lý.");
 
         await _repository.AddAppealAsync(new UserRoleAppeal
         {
             RestrictionId = restriction.Id,
+            Restriction = restriction,
             Reason = request.Reason.Trim(),
             SubmittedAt = DateTime.UtcNow,
             Status = RoleAppealStatus.Pending
@@ -153,7 +198,7 @@ public class UserRoleAccessService : IUserRoleAccessService
                 await _notificationService.CreateNotificationAsync(adminUserId, new NotificationRequest
                 {
                     Title = "Khiếu nại thu hồi quyền mới",
-                    Message = $"Người dùng gửi khiếu nại về quyền {restriction.Role.Name}.",
+                    Message = $"Người dùng gửi khiếu nại về quyền {canonicalRoleName}.",
                     Type = (int)NotificationType.SYSTEM,
                     Link = "/admin/role-appeals"
                 });
@@ -165,9 +210,70 @@ public class UserRoleAccessService : IUserRoleAccessService
                 notificationException,
                 "Failed to notify admins about role appeal for UserId={UserId}, Role={RoleName}",
                 userId,
-                restriction.Role.Name);
+                canonicalRoleName);
         }
         return Result.Success();
+    }
+
+    private async Task<UserRoleRestriction?> TryCreateMissingRoleRestrictionAsync(Guid userId, string canonicalRoleName)
+    {
+        if (canonicalRoleName.Equals("RestaurantOwner", StringComparison.OrdinalIgnoreCase))
+        {
+            var ownedRestaurant = await _repository.GetOwnedRestaurantAsync(userId);
+            if (ownedRestaurant is null
+                || ownedRestaurant.ApplicationStatus != RestaurantApplicationStatus.Approved
+                || await _repository.HasUserRoleAsync(userId, RoleIds.RestaurantOwner))
+            {
+                return null;
+            }
+
+            var role = await _repository.GetRoleByNameAsync("RestaurantOwner");
+            if (role is null)
+                return null;
+
+            var restriction = new UserRoleRestriction
+            {
+                UserId = userId,
+                RoleId = role.Id,
+                Role = role,
+                RestrictedByAdminId = ownedRestaurant.ReviewedByAdminId ?? userId,
+                Reason = "Nhà hàng đã được duyệt nhưng tài khoản chưa có quyền Chủ nhà hàng (yêu cầu đồng bộ / khôi phục quyền).",
+                RestrictedAt = DateTime.UtcNow,
+                IsActive = true
+            };
+            await _repository.AddRestrictionAsync(restriction);
+            return restriction;
+        }
+
+        if (canonicalRoleName.Equals("Shipper", StringComparison.OrdinalIgnoreCase))
+        {
+            var shipper = await _repository.GetShipperByUserIdAsync(userId);
+            if (shipper is null
+                || shipper.Status != ShipperStatus.Approved
+                || await _repository.HasUserRoleAsync(userId, RoleIds.Shipper))
+            {
+                return null;
+            }
+
+            var role = await _repository.GetRoleByNameAsync("Shipper");
+            if (role is null)
+                return null;
+
+            var restriction = new UserRoleRestriction
+            {
+                UserId = userId,
+                RoleId = role.Id,
+                Role = role,
+                RestrictedByAdminId = shipper.ReviewedByAdminId ?? userId,
+                Reason = "Hồ sơ shipper đã được duyệt nhưng tài khoản chưa có quyền Shipper (yêu cầu đồng bộ / khôi phục quyền).",
+                RestrictedAt = DateTime.UtcNow,
+                IsActive = true
+            };
+            await _repository.AddRestrictionAsync(restriction);
+            return restriction;
+        }
+
+        return null;
     }
 
     public async Task<Result<List<AdminRoleAppealResponse>>> GetPendingAppealsAsync()

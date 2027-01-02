@@ -1,8 +1,9 @@
 // src/contexts/AuthContext.tsx
-import { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
-import { bootstrapSession, tokenStore } from '@/services/api';
+import { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { bootstrapSession, refreshAccessToken, tokenStore } from '@/services/api';
 import { decodeAccessToken, getRolesFromPayload, isTokenExpired } from '@/utils/jwt';
 import { authService } from '@/services/auth.service';
+import { queryClient } from '@/services/queryClient';
 import type { AuthUser, AuthContextValue } from '@/types';
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -11,6 +12,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accessToken, setAccessTokenState] = useState<string | null>(tokenStore.get());
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [bootstrapAttempted, setBootstrapAttempted] = useState(false);
+  const previousUserIdRef = useRef<string | null>(null);
   let mounted = true;
   useEffect(() => {
     (async () => {
@@ -53,8 +55,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [accessToken]);
 
+  // Clear cached React Query data when switching accounts or signing out
+  useEffect(() => {
+    const currentUserId = user?.id ?? null;
+    if (previousUserIdRef.current !== null && previousUserIdRef.current !== currentUserId) {
+      queryClient.clear();
+    }
+    previousUserIdRef.current = currentUserId;
+  }, [user?.id]);
+
   const logout = useCallback(async () => {
-     await authService.logout();
+    await authService.logout();
+    queryClient.clear();
+  }, []);
+
+  const refreshSession = useCallback(async () => {
+    return refreshAccessToken();
   }, []);
 
   const value: AuthContextValue = {
@@ -62,6 +78,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isAuthenticated: !!user,
     isAuthReady,
     logout,
+    refreshSession,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

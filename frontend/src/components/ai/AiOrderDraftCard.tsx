@@ -28,6 +28,7 @@ import { aiAssistantService } from "@/services/aiAssistant.service";
 import { orderService } from "@/services/order.service";
 import { addressService } from "@/services/address.service";
 import { walletService } from "@/services/wallet.service";
+import { emitRealtimeRefresh } from "@/services/realtimeSync";
 import { getImageUrl } from "@/utils/image";
 import { appToast, getApiErrorMessage } from "@/utils/toast";
 
@@ -190,6 +191,7 @@ export function AiOrderDraftCard({
         queryClient.invalidateQueries({ queryKey: ["wallet-history"] }),
         queryClient.invalidateQueries({ queryKey: ["my-order-history"] }),
       ]);
+      emitRealtimeRefresh(["orders", "wallet", "restaurant", "admin"]);
 
       void aiAssistantService.trackOrderConfirmed({
         session_id: sessionId,

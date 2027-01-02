@@ -21,6 +21,7 @@ export interface ApiErrorResponse {
 }
 
 const ACCESS_TOKEN_KEY = 'accessToken';
+const ACCESS_TOKEN_UPDATED_AT_KEY = 'accessTokenUpdatedAt';
 
 let accessToken: string | null = null;
 type Listener = (token: string | null) => void;
@@ -38,8 +39,10 @@ export const tokenStore = {
     if (typeof window !== 'undefined') {
       if (token) {
         window.localStorage.setItem(ACCESS_TOKEN_KEY, token);
+        window.localStorage.setItem(ACCESS_TOKEN_UPDATED_AT_KEY, String(Date.now()));
       } else {
         window.localStorage.removeItem(ACCESS_TOKEN_KEY);
+        window.localStorage.removeItem(ACCESS_TOKEN_UPDATED_AT_KEY);
       }
     }
     listeners.forEach((listener) => listener(token));
@@ -48,6 +51,7 @@ export const tokenStore = {
     accessToken = null;
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(ACCESS_TOKEN_KEY);
+      window.localStorage.removeItem(ACCESS_TOKEN_UPDATED_AT_KEY);
     }
     listeners.forEach((listener) => listener(null));
   },
@@ -56,6 +60,15 @@ export const tokenStore = {
     return () => { listeners.delete(listener); };
   }
 };
+
+// Sync accessToken across tabs when another tab logs in, logs out, or refreshes roles
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== ACCESS_TOKEN_KEY) return;
+    accessToken = event.newValue;
+    listeners.forEach((listener) => listener(event.newValue));
+  });
+}
 
 // ---- Request: gắn access token ----
 api.interceptors.request.use((config) => {
@@ -189,6 +202,7 @@ api.interceptors.response.use(
 );
 
 let bootstrapPromise: Promise<boolean> | null = null;
+let liveRefreshPromise: Promise<boolean> | null = null;
 
 export async function bootstrapSession(): Promise<boolean> {
   if (bootstrapPromise) return bootstrapPromise;
@@ -212,4 +226,47 @@ export async function bootstrapSession(): Promise<boolean> {
     }
   })();
   return bootstrapPromise;
+}
+
+/**
+ * Safely refresh the access token (e.g. after role approval/revocation)
+ * without forcing logout on transient network errors or racing with another tab's rotation.
+ */
+export async function refreshAccessToken(): Promise<boolean> {
+  if (liveRefreshPromise) return liveRefreshPromise;
+
+  // If another tab just refreshed within the last 3s, adopt its fresh token instead of racing rotation
+  if (typeof window !== 'undefined') {
+    const updatedAt = Number(window.localStorage.getItem(ACCESS_TOKEN_UPDATED_AT_KEY) || 0);
+    if (Date.now() - updatedAt < 3000) {
+      const latest = readStoredToken();
+      if (latest) {
+        accessToken = latest;
+        listeners.forEach((listener) => listener(latest));
+        return true;
+      }
+    }
+  }
+
+  liveRefreshPromise = (async () => {
+    try {
+      const { data } = await axios.post<{ accessToken: string }>(
+        `${API_BASE_URL}/auth/refresh`,
+        {},
+        { withCredentials: true, timeout: API_TIMEOUT_MS }
+      );
+      if (data?.accessToken) {
+        tokenStore.set(data.accessToken);
+        return true;
+      }
+      return false;
+    } catch (error) {
+      console.warn('Live session refresh failed:', error);
+      return false;
+    } finally {
+      liveRefreshPromise = null;
+    }
+  })();
+
+  return liveRefreshPromise;
 }

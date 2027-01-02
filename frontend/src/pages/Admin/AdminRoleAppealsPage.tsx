@@ -3,6 +3,7 @@ import { Check, Clock3, MessageSquareWarning, RefreshCw, X } from 'lucide-react'
 import { AdminLayout } from './AdminLayout';
 import { EmptyState, LoadingState, PageHeader, Panel } from '@/components/admin/AdminUI';
 import { adminService, type AdminRoleAppeal } from '@/services/admin.service';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import Button from '@/components/ui/Button';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
@@ -13,21 +14,26 @@ export default function AdminRoleAppealsPage() {
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
-  const loadAppeals = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const loadAppeals = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    if (!silent) setError('');
     try {
       setAppeals(await adminService.getRoleAppeals());
+      setError('');
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Không thể tải danh sách khiếu nại.'));
+      if (!silent) setError(getApiErrorMessage(err, 'Không thể tải danh sách khiếu nại.'));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadAppeals();
+    void loadAppeals(false);
   }, [loadAppeals]);
+
+  useRealtimeRefresh(['roles', 'admin'], () => {
+    void loadAppeals(true);
+  });
 
   async function review(appeal: AdminRoleAppeal, isApproved: boolean) {
     const response = responses[appeal.appealId]?.trim();
@@ -44,7 +50,8 @@ export default function AdminRoleAppealsPage() {
       } else {
         appToast.info(`Đã từ chối khiếu nại của ${appeal.userName}.`);
       }
-      await loadAppeals();
+      invalidateTopics(['roles', 'restaurant', 'shipper', 'admin']);
+      await loadAppeals(true);
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể xử lý khiếu nại. Hãy tải lại danh sách và thử lại.');
       setError(message);

@@ -7,6 +7,7 @@ import { ConfirmationModal } from '@/components/modals/ConfirmationModal';
 import { categoryService, CategoryResponse } from '@/services/category.service';
 import { productService } from '@/services/product.service';
 import { restaurantService } from '@/services/restaurant.service';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import { ProductResponseDto } from '@/types/product';
 import { getImageUrl } from '@/utils/image';
 import { AdminLayout } from './AdminLayout';
@@ -124,6 +125,10 @@ export default function AdminProductsPage({ workspace = 'admin' }: AdminProducts
   useEffect(() => {
     void load();
   }, [load]);
+
+  useRealtimeRefresh(['catalog', 'restaurant'], () => {
+    void load();
+  });
 
   // Mở modal thêm mới hoặc sửa
   async function openForm(product?: ProductResponseDto) {
@@ -264,6 +269,7 @@ export default function AdminProductsPage({ workspace = 'admin' }: AdminProducts
         appToast.success(`Đã thêm món "${form.name.trim()}".`);
       }
       setShowForm(false);
+      invalidateTopics(['catalog', 'restaurant', 'admin']);
       await load();
     } catch (submitError) {
       const message = getApiErrorMessage(submitError, 'Không thể lưu thông tin sản phẩm.');
@@ -283,6 +289,7 @@ export default function AdminProductsPage({ workspace = 'admin' }: AdminProducts
           ? `Đã tạm ẩn món "${product.name}".`
           : `Đã mở bán lại món "${product.name}".`
       );
+      invalidateTopics(['catalog', 'restaurant', 'admin']);
       await load();
     } catch (toggleError) {
       const message = getApiErrorMessage(toggleError, 'Không thể đổi trạng thái sản phẩm.');
@@ -298,6 +305,7 @@ export default function AdminProductsPage({ workspace = 'admin' }: AdminProducts
       await productService.remove(product.id);
       setDeletingProduct(null);
       appToast.success(`Đã xóa món "${product.name}".`);
+      invalidateTopics(['catalog', 'restaurant', 'admin']);
       await load();
     } catch (removeError) {
       const message = getApiErrorMessage(removeError, 'Không thể xóa sản phẩm.');
@@ -358,6 +366,7 @@ export default function AdminProductsPage({ workspace = 'admin' }: AdminProducts
       setImportFile(null);
       setImportRestaurantId('');
       setShowImport(false);
+      invalidateTopics(['catalog', 'restaurant', 'admin']);
       await load();
     } catch (importError) {
       const message = getApiErrorMessage(importError, 'Không thể nhập thực đơn từ file Excel.');

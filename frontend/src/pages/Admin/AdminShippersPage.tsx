@@ -12,6 +12,7 @@ import {
 } from '@/components/admin/AdminUI';
 import Button from '@/components/ui/Button';
 import { adminService, PagedResult, ShipperApplication } from '@/services/admin.service';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import { appToast, getApiErrorMessage } from '@/utils/toast';
 
 export default function AdminShippersPage() {
@@ -24,22 +25,27 @@ export default function AdminShippersPage() {
   const [rejectingShipper, setRejectingShipper] = useState<ShipperApplication | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
-  const loadShippers = useCallback(async (currentPage: number) => {
-    setLoading(true);
-    setError('');
+  const loadShippers = useCallback(async (currentPage: number, silent = false) => {
+    if (!silent) setLoading(true);
+    if (!silent) setError('');
     try {
       const data = await adminService.getPendingShippers(currentPage, 10);
       setResult(data);
+      setError('');
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Không thể tải danh sách hồ sơ shipper.'));
+      if (!silent) setError(getApiErrorMessage(err, 'Không thể tải danh sách hồ sơ shipper.'));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadShippers(page);
+    void loadShippers(page, false);
   }, [loadShippers, page]);
+
+  useRealtimeRefresh(['shipper', 'roles', 'admin'], () => {
+    void loadShippers(page, true);
+  });
 
   async function handleReview(shipper: ShipperApplication, approved: boolean, reason?: string) {
     setProcessingId(shipper.shipperId);
@@ -55,7 +61,8 @@ export default function AdminShippersPage() {
         setRejectReason('');
         appToast.info(`Đã từ chối hồ sơ shipper ${shipper.fullName}.`);
       }
-      await loadShippers(page);
+      invalidateTopics(['shipper', 'roles', 'admin']);
+      await loadShippers(page, true);
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể cập nhật trạng thái hồ sơ shipper.');
       setError(message);

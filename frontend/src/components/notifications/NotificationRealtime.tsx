@@ -13,6 +13,7 @@ import {
   type OrderChatOpenRequest,
 } from '@/services/chat.service';
 import { notificationQueryKey } from '@/services/notification.service';
+import { emitRealtimeRefresh, inferNotificationSyncTopics } from '@/services/realtimeSync';
 import {
   ORDER_CHAT_CHANNEL,
   type NotificationMessage,
@@ -31,7 +32,7 @@ function getNotificationHubUrl() {
 }
 
 export function NotificationRealtime() {
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, refreshSession } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [globalChat, setGlobalChat] = useState<OrderChatOpenRequest | null>(null);
@@ -62,6 +63,23 @@ export function NotificationRealtime() {
 
     connection.on('ReceiveNotification', (notification: NotificationMessage) => {
       void queryClient.invalidateQueries({ queryKey: notificationQueryKey(user.id) });
+      const syncTopics = inferNotificationSyncTopics(notification);
+      emitRealtimeRefresh(syncTopics);
+      if (syncTopics.includes('roles')) {
+        const runRefresh = () => {
+          void refreshSession().then((refreshed) => {
+            if (refreshed) {
+              emitRealtimeRefresh(['roles', 'restaurant', 'shipper']);
+            }
+          });
+        };
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          window.setTimeout(runRefresh, 800);
+        } else {
+          runRefresh();
+        }
+      }
+
       const target = resolveNotificationNavigation(notification);
       const hasAction = Boolean(target.path || target.chat);
       appToast.notification(notification.title, notification.message, {
@@ -137,6 +155,11 @@ export function NotificationRealtime() {
       }
     };
 
+    connection.onreconnected(() => {
+      void queryClient.invalidateQueries({ queryKey: notificationQueryKey(user.id) });
+      emitRealtimeRefresh(['orders', 'wallet', 'roles', 'restaurant', 'shipper', 'admin']);
+    });
+
     connection.onclose((error) => {
       if (error) console.error('Notification connection closed:', error);
       scheduleRetry();
@@ -151,7 +174,7 @@ export function NotificationRealtime() {
         console.error('Could not stop the notification connection:', error);
       });
     };
-  }, [isAuthenticated, navigate, queryClient, user?.id]);
+  }, [isAuthenticated, navigate, queryClient, refreshSession, user?.id]);
 
   if (!globalChat) return null;
 

@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate } from "react-router-dom";
 import { CheckCircle2, XCircle, ArrowRight, RefreshCw, Clock, Loader2 } from "lucide-react";
 import { api } from "@/services/api";
 import { orderService } from "@/services/order.service";
+import { emitRealtimeRefresh } from "@/services/realtimeSync";
 import { appToast, getApiErrorMessage } from "@/utils/toast";
 
 function parseOrderIdFromTxnRef(txnRef: string | null): string | null {
@@ -40,10 +41,12 @@ export function PaymentCallbackPage() {
                             ? "Nạp tiền vào ví thành công!"
                             : "Giao dịch thanh toán thành công!"
                     );
+                    emitRealtimeRefresh(["orders", "wallet", "restaurant", "admin"]);
                 } else {
                     setIsSuccess(false);
                     setCanRetry(Boolean(data.canRetry) && data.type !== "topup");
                     setMessage(data.message || "Thanh toán không thành công.");
+                    emitRealtimeRefresh(["orders", "wallet"]);
                 }
             } catch (err: any) {
                 const resData = err.response?.data;

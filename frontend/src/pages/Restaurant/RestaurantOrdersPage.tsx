@@ -4,6 +4,7 @@ import { RestaurantLayout } from './RestaurantLayout';
 import { EmptyState, LoadingState, PageHeader, Panel } from '@/components/admin/AdminUI';
 import { RestaurantOrder, staffService } from '@/services/staff.service';
 import { trackingService } from '@/services/tracking.service';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import { CancelOrderModal } from '@/components/modals/CancelOrderModal';
 import { OrderChatModal } from '@/components/modals/OrderChatModal';
 import { ORDER_CHAT_CHANNEL } from '@/types';
@@ -92,6 +93,10 @@ export default function RestaurantOrdersPage() {
     };
   }, [loadOrders]);
 
+  useRealtimeRefresh(['orders', 'restaurant'], () => {
+    void loadOrders(() => true, false);
+  });
+
   useEffect(() => setStatusFilter(null), [tab]);
 
   // Xử lý chuyển trạng thái đơn hàng
@@ -115,7 +120,8 @@ export default function RestaurantOrdersPage() {
         await staffService.markReady(order.id);
         appToast.success(`Đơn #${order.orderNumber} đã sẵn sàng bàn giao cho shipper.`);
       }
-      await loadOrders();
+      invalidateTopics(['orders', 'restaurant', 'admin']);
+      await loadOrders(() => true, false);
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể cập nhật đơn hàng.');
       setError(message);
@@ -131,7 +137,8 @@ export default function RestaurantOrdersPage() {
     try {
       await staffService.reportOutOfStock(order.id, removedProductIds, note);
       appToast.warning(`Đã gửi thông báo hết món cho khách ở đơn #${order.orderNumber}.`);
-      await loadOrders();
+      invalidateTopics(['orders', 'restaurant', 'admin']);
+      await loadOrders(() => true, false);
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể báo món hết hàng. Vui lòng kiểm tra lại đơn và thử lại.');
       setError(message);
@@ -150,7 +157,8 @@ export default function RestaurantOrdersPage() {
       await staffService.cancelOrder(cancellingOrder.id, reason);
       appToast.info(`Đã hủy đơn #${cancellingOrder.orderNumber}.`);
       setCancellingOrder(null);
-      await loadOrders();
+      invalidateTopics(['orders', 'wallet', 'restaurant', 'admin']);
+      await loadOrders(() => true, false);
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể hủy đơn hàng. Vui lòng kiểm tra trạng thái đơn và thử lại.');
       setCancelError(message);
@@ -167,7 +175,8 @@ export default function RestaurantOrdersPage() {
       const res = await trackingService.retryDispatch(order.id);
       if (!res.isSuccess) throw new Error(res.message ?? 'Không thể tìm lại tài xế.');
       appToast.success(`Đã kích hoạt tìm lại tài xế cho đơn #${order.orderNumber}.`);
-      await loadOrders();
+      invalidateTopics(['orders', 'restaurant', 'shipper']);
+      await loadOrders(() => true, false);
     } catch (err) {
       const message = getApiErrorMessage(err, 'Không thể tìm lại tài xế.');
       setError(message);

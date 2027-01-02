@@ -1,5 +1,5 @@
 // src/pages/AccountPage.tsx
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { HeaderNav } from '../components/layout/header/HeaderNav';
 import { Footer } from '../components/layout/Footer';
@@ -12,6 +12,7 @@ import { WalletTab as WalletTabView } from '@/components/account/WalletTab';
 import Spinner from '@/components/ui/Spinner';
 import { useAuth } from '@/contexts/AuthContext';
 import { accountService, type AccountResponse, type UserRoleRestriction } from '@/services/account.service';
+import { invalidateTopics, useRealtimeRefresh } from '@/services/realtimeSync';
 import { getImageUrl } from '@/utils/image';
 import { appToast } from '@/utils/toast';
 import {
@@ -54,27 +55,38 @@ export function AccountPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    accountService.getMe()
-      .then((response) => {
-        if (!isMounted) return;
-        if (response.isSuccess && response.data) {
-          setUser(response.data);
-        } else {
-          setError(response.message ?? 'Không thể tải thông tin tài khoản.');
-        }
-      })
-      .catch((requestError: { message?: string }) => {
-        if (isMounted) setError(requestError.message ?? 'Không thể tải thông tin tài khoản.');
-      })
-      .finally(() => {
-        if (isMounted) setIsLoading(false);
-      });
-
-    return () => { isMounted = false; };
+  const loadProfile = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
+    try {
+      const response = await accountService.getMe();
+      if (response.isSuccess && response.data) {
+        setUser(response.data);
+        setError(null);
+      } else if (!silent) {
+        setError(response.message ?? 'Không thể tải thông tin tài khoản.');
+      }
+    } catch (requestError) {
+      if (!silent) {
+        const message =
+          typeof requestError === 'object' && requestError !== null && 'message' in requestError
+            ? String((requestError as { message?: unknown }).message ?? '')
+            : '';
+        setError(message || 'Không thể tải thông tin tài khoản.');
+      }
+    } finally {
+      if (!silent) setIsLoading(false);
+    }
   }, []);
+
+  const authRolesKey = authUser?.roles.join(',') ?? '';
+
+  useEffect(() => {
+    void loadProfile(false);
+  }, [loadProfile, authRolesKey]);
+
+  useRealtimeRefresh(['roles'], () => {
+    void loadProfile(true);
+  });
 
   const handleLogout = async () => {
     await logout();
@@ -191,21 +203,26 @@ function RoleRestrictionsTab() {
   const [error, setError] = useState('');
   const [submittingId, setSubmittingId] = useState<string | null>(null);
 
-  async function loadRestrictions() {
-    setLoading(true);
-    setError('');
+  async function loadRestrictions(silent = false) {
+    if (!silent) setLoading(true);
+    if (!silent) setError('');
     try {
       setRestrictions(await accountService.getMyRoleRestrictions());
+      setError('');
     } catch {
-      setError('Không tải được trạng thái thu hồi quyền.');
+      if (!silent) setError('Không tải được trạng thái thu hồi quyền.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
   useEffect(() => {
-    void loadRestrictions();
+    void loadRestrictions(false);
   }, []);
+
+  useRealtimeRefresh(['roles', 'restaurant', 'shipper'], () => {
+    void loadRestrictions(true);
+  });
 
   async function submitAppeal(event: React.FormEvent<HTMLFormElement>, restriction: UserRoleRestriction) {
     event.preventDefault();
@@ -219,7 +236,8 @@ function RoleRestrictionsTab() {
     try {
       await accountService.submitRoleAppeal(restriction.roleName, reason);
       setReasons((current) => ({ ...current, [restriction.restrictionId]: '' }));
-      await loadRestrictions();
+      invalidateTopics(['roles', 'restaurant', 'shipper', 'admin']);
+      await loadRestrictions(true);
       appToast.success('Đã gửi khiếu nại đến admin.');
     } catch {
       setError('Không gửi được khiếu nại. Vui lòng thử lại.');

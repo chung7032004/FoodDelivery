@@ -1,5 +1,6 @@
 import { decodeAccessToken, getRolesFromPayload } from '@/utils/jwt';
 import { api, tokenStore } from './api';
+import { queryClient } from './queryClient';
 import type {
   LoginRequest,
   RegisterRequest,
@@ -46,6 +47,7 @@ export const authService = {
       console.error('Logout failed:', error);
     } finally {
       tokenStore.clear();
+      queryClient.clear();
     }
   },
 

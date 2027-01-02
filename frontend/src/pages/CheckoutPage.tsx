@@ -30,6 +30,7 @@ import {
   type VoucherPreviewResponse,
 } from "@/services/voucher.service";
 import { walletService } from "@/services/wallet.service";
+import { emitRealtimeRefresh } from "@/services/realtimeSync";
 import { getImageUrl } from "@/utils/image";
 import { appToast, getApiErrorMessage } from "@/utils/toast";
 
@@ -227,6 +228,7 @@ export function CheckoutPage() {
         queryClient.invalidateQueries({ queryKey: ["wallet-balance"] }),
         queryClient.invalidateQueries({ queryKey: ["wallet-history"] }),
       ]);
+      emitRealtimeRefresh(["orders", "wallet", "restaurant", "admin"]);
       if (result.data.paymentUrl) {
         appToast.info("Đang chuyển hướng tới cổng thanh toán VNPAY...", {
           title: "Thanh toán VNPAY",
