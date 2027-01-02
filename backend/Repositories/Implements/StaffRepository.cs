@@ -3,16 +3,19 @@ using FoodDelivery.DTOs.Review;
 using FoodDelivery.Entities;
 using FoodDelivery.Repositories.Interfaces;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FoodDelivery.Repositories.Implements;
 
 public class StaffRepository : IStaffRepository
 {
     private readonly FoodContext _context;
+    private readonly ILogger<StaffRepository> _logger;
 
-    public StaffRepository(FoodContext context)
+    public StaffRepository(FoodContext context, ILogger<StaffRepository>? logger = null)
     {
         _context = context;
+        _logger = logger ?? NullLogger<StaffRepository>.Instance;
     }
 
     public async Task<Staff?> GetStaffByUserId(Guid userId)
@@ -172,36 +175,40 @@ public class StaffRepository : IStaffRepository
     {
         try
         {
-            Console.WriteLine($"[ReportIssue] Starting - OrderId: {orderId}, Type: {issueType}");
+            _logger.LogInformation(
+                "Reporting order issue for OrderId={OrderId}, RestaurantId={RestaurantId}, IssueType={IssueType}",
+                orderId,
+                restaurantId,
+                issueType);
             
             var order = await _context.Orders.FirstOrDefaultAsync(o => o.Id == orderId && o.RestaurantId == restaurantId);
             if (order == null)
             {
-                Console.WriteLine($"[ReportIssue] Order not found: {orderId}");
+                _logger.LogWarning(
+                    "Order not found when reporting issue: OrderId={OrderId}, RestaurantId={RestaurantId}",
+                    orderId,
+                    restaurantId);
                 return false;
             }
-            
-            Console.WriteLine($"[ReportIssue] Order found: {order.OrderCode}");
 
             // Get all admins
             var admins = await _context.Users
                 .Include(u => u.UserRoles)
                 .Where(u => u.UserRoles.Any(ur => ur.Role!.Name == "Admin"))
                 .ToListAsync();
-            
-            Console.WriteLine($"[ReportIssue] Found {admins.Count} admin users");
 
             // Get all active staff members (to notify them as well)
             var staffMembers = await _context.Staff
                 .Include(s => s.User)
                 .Where(s => s.IsActive)
                 .ToListAsync();
-            
-            Console.WriteLine($"[ReportIssue] Found {staffMembers.Count} active staff members");
 
             if (admins.Count == 0 && staffMembers.Count == 0)
             {
-                Console.WriteLine("[ReportIssue] WARNING: No admins or staff found!");
+                _logger.LogWarning(
+                    "No admin or active staff recipients found for OrderId={OrderId}, OrderCode={OrderCode}",
+                    orderId,
+                    order.OrderCode);
                 return false;
             }
 
@@ -224,7 +231,6 @@ public class StaffRepository : IStaffRepository
                     IsRead = false
                 };
                 _context.Notifications.Add(notification);
-                Console.WriteLine($"[ReportIssue] Added notification for admin: {admin.Id}");
             }
 
             // Send notifications to staff members
@@ -243,17 +249,25 @@ public class StaffRepository : IStaffRepository
                     IsRead = false
                 };
                 _context.Notifications.Add(notification);
-                Console.WriteLine($"[ReportIssue] Added notification for staff: {staff.UserId}");
             }
 
             var result = await _context.SaveChangesAsync();
-            Console.WriteLine($"[ReportIssue] SaveChangesAsync returned: {result} rows affected");
+            _logger.LogInformation(
+                "Reported order issue for OrderId={OrderId}, OrderCode={OrderCode}, AdminRecipients={AdminCount}, StaffRecipients={StaffCount}, RowsAffected={RowsAffected}",
+                orderId,
+                order.OrderCode,
+                admins.Count,
+                staffMembers.Count,
+                result);
             return true;
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[ReportIssue] ERROR: {ex.Message}");
-            Console.WriteLine($"[ReportIssue] StackTrace: {ex.StackTrace}");
+            _logger.LogError(
+                ex,
+                "Failed to report order issue for OrderId={OrderId}, RestaurantId={RestaurantId}",
+                orderId,
+                restaurantId);
             return false;
         }
     }

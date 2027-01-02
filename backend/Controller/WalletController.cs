@@ -16,15 +16,18 @@ public sealed class WalletController : ControllerBase
     private readonly IWalletService _walletService;
     private readonly IWalletTopUpService _walletTopUpService;
     private readonly IWithdrawalService _withdrawalService;
+    private readonly IIdempotencyService? _idempotencyService;
 
     public WalletController(
         IWalletService walletService,
         IWalletTopUpService walletTopUpService,
-        IWithdrawalService withdrawalService)
+        IWithdrawalService withdrawalService,
+        IIdempotencyService? idempotencyService = null)
     {
         _walletService = walletService;
         _walletTopUpService = walletTopUpService;
         _withdrawalService = withdrawalService;
+        _idempotencyService = idempotencyService;
     }
 
     /// <summary>Gets the authenticated user's wallet balance.</summary>
@@ -76,8 +79,21 @@ public sealed class WalletController : ControllerBase
     [HasPermission(PermissionConstants.Wallet.View)]
     public async Task<IActionResult> CreateWithdrawal(
         [FromBody] CreateWithdrawalRequestDto request,
-        CancellationToken cancellationToken)
-        => (await _withdrawalService.CreateWithdrawalAsync(User.GetUserId(), request, cancellationToken)).ToActionResult();
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey = null,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = User.GetUserId();
+        var result = _idempotencyService is not null
+            ? await _idempotencyService.ExecuteAsync(
+                userId,
+                idempotencyKey,
+                "POST /api/wallet/withdrawals",
+                request,
+                () => _withdrawalService.CreateWithdrawalAsync(userId, request, cancellationToken),
+                cancellationToken)
+            : await _withdrawalService.CreateWithdrawalAsync(userId, request, cancellationToken);
+        return result.ToActionResult();
+    }
 
     /// <summary>Gets the authenticated user's withdrawal request history.</summary>
     [HttpGet("withdrawals")]

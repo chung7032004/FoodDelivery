@@ -5,6 +5,7 @@ using FoodDelivery.DTOs.Notification;
 using FoodDelivery.Common;
 using FoodDelivery.Repositories;
 using FoodDelivery.Repositories.Interfaces;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FoodDelivery.Service.Implements
 {
@@ -14,13 +15,20 @@ namespace FoodDelivery.Service.Implements
         private readonly IReviewRepository _reviewRepository;
         private readonly INotificationService _notificationService;
         private readonly IUserRepository _userRepository;
+        private readonly ILogger<ReviewService> _logger;
 
-        public ReviewService(IReviewRepository reviewRepository, IUnitOfWork unitOfWork, INotificationService notificationService, IUserRepository userRepository)
+        public ReviewService(
+            IReviewRepository reviewRepository,
+            IUnitOfWork unitOfWork,
+            INotificationService notificationService,
+            IUserRepository userRepository,
+            ILogger<ReviewService>? logger = null)
         {
             _reviewRepository = reviewRepository; 
             _unitOfWork = unitOfWork;
             _notificationService = notificationService;
             _userRepository = userRepository;
+            _logger = logger ?? NullLogger<ReviewService>.Instance;
         }
 
         public async Task<Result> AddReviewAsync(ReviewCreateDto request, Guid customerId)
@@ -130,7 +138,7 @@ namespace FoodDelivery.Service.Implements
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Error sending notification: {ex.Message}");
+                _logger.LogWarning(ex, "Failed to send review notifications to admins");
             }
         }
         public async Task<Result<PagedResponse<ReviewHistoryResponseDto>>> GetMyReviewsAsync(Guid customerId, int page, int pageSize)

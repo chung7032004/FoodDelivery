@@ -8,6 +8,7 @@ using FoodDelivery.DTOs.Shipper;
 using FoodDelivery.Repositories;
 using FoodDelivery.Constants;
 using FoodDelivery.Service.StateMachine;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FoodDelivery.Service.Implements
 {
@@ -27,6 +28,7 @@ namespace FoodDelivery.Service.Implements
         private readonly IPermissionService? _permissionService;
         private readonly IOrderSettlementService? _orderSettlementService;
         private readonly IShipperCodPolicyService? _shipperCodPolicyService;
+        private readonly ILogger<ShipperService> _logger;
 
         public ShipperService(
             IShipperRepository shipperRepository,
@@ -41,7 +43,8 @@ namespace FoodDelivery.Service.Implements
             IOrderChatService? orderChatService = null,
             IPermissionService? permissionService = null,
             IOrderSettlementService? orderSettlementService = null,
-            IShipperCodPolicyService? shipperCodPolicyService = null)
+            IShipperCodPolicyService? shipperCodPolicyService = null,
+            ILogger<ShipperService>? logger = null)
         {
             _shipperRepository = shipperRepository;
             _roleRepository = roleRepository;
@@ -56,6 +59,7 @@ namespace FoodDelivery.Service.Implements
             _permissionService = permissionService;
             _orderSettlementService = orderSettlementService;
             _shipperCodPolicyService = shipperCodPolicyService;
+            _logger = logger ?? NullLogger<ShipperService>.Instance;
         }
 
         private async Task CreateRequiredNotificationAsync(Guid userId, NotificationRequest request)
@@ -84,7 +88,7 @@ namespace FoodDelivery.Service.Implements
 
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"Failed to notify admins: {ex}");
+                _logger.LogWarning(ex, "Failed to notify admins with Title={Title}", title);
             }
         }
 
@@ -618,7 +622,7 @@ namespace FoodDelivery.Service.Implements
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"[Dispatch] Failed to re-offer released order {orderId}: {ex.Message}");
+                    _logger.LogWarning(ex, "Failed to re-offer released order OrderId={OrderId}", orderId);
                 }
             }
 

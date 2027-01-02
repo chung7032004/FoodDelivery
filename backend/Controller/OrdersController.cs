@@ -4,6 +4,7 @@ using FoodDelivery.Extensions;
 using FoodDelivery.Service.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using PermissionConstants = FoodDelivery.Constants.Permissions;
 namespace FoodDelivery.Controllers;
 
@@ -14,21 +15,38 @@ public class OrdersController : ControllerBase
     private readonly IOrderService _orderService;
     private readonly IOrderTrackingService _trackingService;
     private readonly IOrderAutomationService _automationService;
+    private readonly IIdempotencyService? _idempotencyService;
+    private readonly ILogger<OrdersController> _logger;
     public OrdersController(
         IOrderService orderService,
         IOrderTrackingService trackingService,
-        IOrderAutomationService automationService)
+        IOrderAutomationService automationService,
+        IIdempotencyService? idempotencyService = null,
+        ILogger<OrdersController>? logger = null)
     {
         _orderService = orderService;
         _trackingService = trackingService;
         _automationService = automationService;
+        _idempotencyService = idempotencyService;
+        _logger = logger ?? NullLogger<OrdersController>.Instance;
     }
     [HttpPost("orders/buy-now")]
     [HasPermission(PermissionConstants.Orders.Create)]
-    public async Task<IActionResult> CreateOrderBuyNow([FromBody] BuyNowRequestDto request)
+    public async Task<IActionResult> CreateOrderBuyNow(
+        [FromBody] BuyNowRequestDto request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey = null,
+        CancellationToken cancellationToken = default)
     {
         var customerId = User.GetUserId();
-        var result = await _orderService.BuyNowAsync(customerId,request);
+        var result = _idempotencyService is not null
+            ? await _idempotencyService.ExecuteAsync(
+                customerId,
+                idempotencyKey,
+                "POST /api/orders/buy-now",
+                request,
+                () => _orderService.BuyNowAsync(customerId, request),
+                cancellationToken)
+            : await _orderService.BuyNowAsync(customerId, request);
         if (!result.IsSuccess)
         {
             return result.ToActionResult();
@@ -38,10 +56,21 @@ public class OrdersController : ControllerBase
 
     [HttpPost("orders/checkout")]
     [HasPermission(PermissionConstants.Orders.Create)]
-    public async Task<IActionResult> CheckoutCartItems([FromBody] CheckoutRequestDto request)
+    public async Task<IActionResult> CheckoutCartItems(
+        [FromBody] CheckoutRequestDto request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey = null,
+        CancellationToken cancellationToken = default)
     {
         var customerId = User.GetUserId();
-        var result = await _orderService.CheckoutAsync(customerId,request);
+        var result = _idempotencyService is not null
+            ? await _idempotencyService.ExecuteAsync(
+                customerId,
+                idempotencyKey,
+                "POST /api/orders/checkout",
+                request,
+                () => _orderService.CheckoutAsync(customerId, request),
+                cancellationToken)
+            : await _orderService.CheckoutAsync(customerId, request);
         if (!result.IsSuccess)
         {
             return result.ToActionResult();
@@ -51,10 +80,21 @@ public class OrdersController : ControllerBase
 
     [HttpPost("orders/direct")]
     [HasPermission(PermissionConstants.Orders.Create)]
-    public async Task<IActionResult> CreateDirectOrder([FromBody] DirectOrderRequestDto request)
+    public async Task<IActionResult> CreateDirectOrder(
+        [FromBody] DirectOrderRequestDto request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey = null,
+        CancellationToken cancellationToken = default)
     {
         var customerId = User.GetUserId();
-        var result = await _orderService.CreateDirectOrderAsync(customerId, request);
+        var result = _idempotencyService is not null
+            ? await _idempotencyService.ExecuteAsync(
+                customerId,
+                idempotencyKey,
+                "POST /api/orders/direct",
+                request,
+                () => _orderService.CreateDirectOrderAsync(customerId, request),
+                cancellationToken)
+            : await _orderService.CreateDirectOrderAsync(customerId, request);
         if (!result.IsSuccess)
         {
             return result.ToActionResult();
@@ -91,10 +131,17 @@ public class OrdersController : ControllerBase
     {
         var customerId = User.GetUserId();
         var roles = User.FindAll(ClaimTypes.Role).Select(r => r.Value).ToList();
-        Console.WriteLine($"[GetOrderDetail] UserId: {customerId}, Roles: {string.Join(",", roles)}");
+        _logger.LogDebug("Fetching order detail for OrderId={OrderId}, UserId={UserId}", orderId, customerId);
         
         var result = await _orderService.GetOrderDetailAsync(customerId,roles,orderId);
-        Console.WriteLine($"[GetOrderDetail] Service result - Success: {result.IsSuccess}, Error: {result.ErrorCode}");
+        if (!result.IsSuccess)
+        {
+            _logger.LogWarning(
+                "Failed to fetch order detail for OrderId={OrderId}, UserId={UserId}, ErrorCode={ErrorCode}",
+                orderId,
+                customerId,
+                result.ErrorCode);
+        }
         return result.ToActionResult();
     }
     [HttpGet("orders/{orderId}/tracking")]

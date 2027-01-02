@@ -1,7 +1,9 @@
 
 using FoodDelivery.BackgroundServices;
 using FoodDelivery.Common;
+using FoodDelivery.Common.HealthChecks;
 using FoodDelivery.Common.Options;
+using FoodDelivery.Constants;
 using FoodDelivery.Data;
 using FoodDelivery.Repositories;
 using FoodDelivery.Repositories.Implementations;
@@ -25,18 +27,34 @@ using FoodDelivery.Service.Interfaces.IShipping;
 using FoodDelivery.Service.Interfaces.IVoucher;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration
     .AddJsonFile("/etc/secrets/appsettings.Production.json", optional: true, reloadOnChange: false)
     .AddEnvironmentVariables();
+
+if (!builder.Environment.IsDevelopment())
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.AddJsonConsole(options =>
+    {
+        options.IncludeScopes = true;
+        options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+        options.UseUtcTimestamp = true;
+    });
+}
 
 
     builder.Services.AddControllers();
@@ -212,6 +230,7 @@ builder.Services.AddScoped<ICartService,CartService>();
 builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddScoped<IReviewService,ReviewService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
+builder.Services.AddScoped<IIdempotencyService, IdempotencyService>();
 builder.Services.AddScoped<IWalletService, WalletService>();
 builder.Services.AddScoped<IPlatformWalletRepository, PlatformWalletRepository>();
 builder.Services.AddSingleton<IOrderSettlementCalculator, StandardOrderSettlementCalculator>();
@@ -263,6 +282,53 @@ builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, CustomAutho
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>(); // Đăng ký GlobalExceptionHandler để xử lý lỗi toàn cục
 builder.Services.AddProblemDetails(); // Đăng ký ProblemDetails để trả về lỗi chuẩn hóa
+builder.Services.AddHealthChecks()
+    .AddCheck<PostgresDatabaseHealthCheck>(
+        name: "postgresql",
+        failureStatus: HealthStatus.Unhealthy,
+        tags: new[] { "ready" });
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.AddPolicy(RateLimitPolicies.AuthLogin, httpContext =>
+        RateLimitPartition.GetSlidingWindowLimiter(
+            partitionKey: $"{RateLimitPolicies.AuthLogin}:{RateLimitPolicies.ResolveClientIp(httpContext)}",
+            factory: _ => RateLimitPolicies.CreateSlidingWindowOptions(RateLimitPolicies.AuthLoginPermitLimit)));
+
+    options.AddPolicy(RateLimitPolicies.AuthRegister, httpContext =>
+        RateLimitPartition.GetSlidingWindowLimiter(
+            partitionKey: $"{RateLimitPolicies.AuthRegister}:{RateLimitPolicies.ResolveClientIp(httpContext)}",
+            factory: _ => RateLimitPolicies.CreateSlidingWindowOptions(RateLimitPolicies.AuthRegisterPermitLimit)));
+
+    options.AddPolicy(RateLimitPolicies.AuthOtp, httpContext =>
+        RateLimitPartition.GetSlidingWindowLimiter(
+            partitionKey: $"{RateLimitPolicies.AuthOtp}:{RateLimitPolicies.ResolveClientIp(httpContext)}",
+            factory: _ => RateLimitPolicies.CreateSlidingWindowOptions(RateLimitPolicies.AuthOtpPermitLimit)));
+
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        var retryAfterSeconds = RateLimitPolicies.WindowMinutes * 60;
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            && retryAfter > TimeSpan.Zero)
+        {
+            retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+        }
+
+        context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+
+        var payload = Result.Failure(
+            "RATE_LIMITED",
+            $"Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau {retryAfterSeconds} giây.",
+            StatusCodes.Status429TooManyRequests);
+
+        var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        await context.HttpContext.Response.WriteAsJsonAsync(payload, jsonOptions, cancellationToken);
+    };
+});
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
@@ -327,11 +393,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             await context.Response.WriteAsync(jsonString);  
         }
     };
+        var jwtSigningKey = ProductionSecurityGuard.ResolveTokenSecretKey(
+            configuration["TokenSecretKey"],
+            builder.Environment.IsDevelopment(),
+            EF.IsDesignTime);
+
         option.TokenValidationParameters = new TokenValidationParameters
         {
             // 1. Xác minh Khóa Bí mật (Khóa quan trọng nhất!)
             ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(configuration["TokenSecretKey"] ?? "default_secret_key_2025_food_delivery")),
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey)),
 
             // 2. Xác minh Issuer và Audience
             ValidateIssuer = true,
@@ -350,15 +421,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 
     if (!EF.IsDesignTime)
     {
-        if (!app.Environment.IsDevelopment())
-        {
-            var configuredSecret = configuration["TokenSecretKey"];
-            if (string.IsNullOrWhiteSpace(configuredSecret) || configuredSecret.Length < 32)
-            {
-                app.Logger.LogCritical(
-                    "SECURITY WARNING: TokenSecretKey is missing or shorter than 32 characters in Production. Configure TokenSecretKey in environment variables immediately.");
-            }
-        }
+        ProductionSecurityGuard.ResolveTokenSecretKey(
+            configuration["TokenSecretKey"],
+            app.Environment.IsDevelopment(),
+            isDesignTime: false);
 
         await using var scope = app.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<FoodContext>();
@@ -373,18 +439,46 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 
     app.UseForwardedHeaders();
 
-    // Cho phép Swagger chạy ở TẤT CẢ môi trường (kể cả Production)
-    app.UseSwagger();
-    app.UseSwaggerUI(c =>
+    app.Use(async (context, next) =>
     {
-        c.SwaggerEndpoint("/swagger/v1/swagger.json", "FoodDelivery API v1");
-        c.RoutePrefix = "swagger"; // Hoặc c.RoutePrefix = string.Empty; nếu muốn vừa truy cập URL chính là mở ngay Swagger
+        using var scope = app.Logger.BeginScope(new Dictionary<string, object?>
+        {
+            ["TraceId"] = context.TraceIdentifier,
+            ["RequestMethod"] = context.Request.Method,
+            ["RequestPath"] = context.Request.Path.Value
+        });
+        await next();
     });
+
+    app.Use(async (context, next) =>
+    {
+        context.Response.OnStarting(() =>
+        {
+            ProductionSecurityGuard.ApplySecurityHeaders(context.Response.Headers);
+            return Task.CompletedTask;
+        });
+        await next();
+    });
+
+    // Chỉ bật Swagger ở môi trường Development để tránh lộ bề mặt API trên Production
+    if (app.Environment.IsDevelopment())
+    {
+        app.UseSwagger();
+        app.UseSwaggerUI(c =>
+        {
+            c.SwaggerEndpoint("/swagger/v1/swagger.json", "FoodDelivery API v1");
+            c.RoutePrefix = "swagger";
+        });
+    }
 
     app.UseExceptionHandler(); // Sử dụng middleware xử lý lỗi toàn cục
     if (app.Environment.IsDevelopment())
     {
         app.UseHttpsRedirection();
+    }
+    else
+    {
+        app.UseHsts();
     }
 
     var webRootPath = string.IsNullOrWhiteSpace(app.Environment.WebRootPath)
@@ -404,11 +498,28 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         });
     }
     app.UseRouting();
-    //Kích hoạt CORS (Phải đặt trước UseAuthorization)
+    //Kích hoạt CORS (Phải đặt trước UseRateLimiter và UseAuthorization)
     app.UseCors("AllowReactApp");
+    app.UseRateLimiter();
     app.UseAuthentication(); //Kiểm tra bạn là ai 
     app.UseAuthorization();// Kiểm tra bạn có quyền truy cập gì
     app.MapControllers();// Kết nối các đường dẫn (Route) tới Controller
+    app.MapHealthChecks("/health/live", new HealthCheckOptions
+    {
+        Predicate = _ => false,
+        ResponseWriter = HealthCheckResponseWriter.WriteJsonAsync
+    }).AllowAnonymous();
+    app.MapHealthChecks("/health/ready", new HealthCheckOptions
+    {
+        Predicate = check => check.Tags.Contains("ready"),
+        ResultStatusCodes =
+        {
+            [HealthStatus.Healthy] = StatusCodes.Status200OK,
+            [HealthStatus.Degraded] = StatusCodes.Status200OK,
+            [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable
+        },
+        ResponseWriter = HealthCheckResponseWriter.WriteJsonAsync
+    }).AllowAnonymous();
     // Map Hub cho SignalR
     app.MapHub<NotificationHub>("/notificationHub");
     app.Run();
