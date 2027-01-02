@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, Clock3, ShieldCheck, Truck } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock3, ShieldAlert, ShieldCheck, Truck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Footer } from '@/components/layout/Footer';
 import { HeaderNav } from '@/components/layout/header/HeaderNav';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
-import { accountService } from '@/services/account.service';
+import { accountService, type UserRoleRestriction } from '@/services/account.service';
 import { shipperService, type ApplyShipperRequest, type ShipperApplicationStatus } from '@/services/shipper.service';
 import { appToast } from '@/utils/toast';
 
@@ -36,8 +36,14 @@ export default function ShipperApplyPage() {
 
   const profileQuery = useQuery({ queryKey: ['my-account'], queryFn: accountService.getMe });
   const applicationQuery = useQuery({ queryKey: ['my-shipper-application'], queryFn: shipperService.getMyApplication });
+  const restrictionsQuery = useQuery({
+    queryKey: ['my-role-restrictions'],
+    queryFn: accountService.getMyRoleRestrictions,
+  });
   const application = applicationQuery.data?.data;
   const status = applicationStatus(application?.status);
+  const shipperRestriction =
+    (restrictionsQuery.data ?? []).find((item) => item.roleName.toLowerCase() === 'shipper') ?? null;
   const canSubmit = !application?.hasApplication || status === 'rejected';
 
   useEffect(() => {
@@ -115,13 +121,15 @@ export default function ShipperApplyPage() {
           </div>
         </div>
 
-        {applicationQuery.isLoading ? (
+        {applicationQuery.isLoading || restrictionsQuery.isLoading ? (
           <div className="border-y border-slate-200 py-12 text-center text-sm text-slate-500">Đang kiểm tra hồ sơ...</div>
         ) : applicationQuery.isError || !applicationQuery.data?.isSuccess ? (
           <div role="alert" className="border-y border-red-200 py-5 text-sm text-red-700">
             <p>{applicationQuery.data?.message ?? 'Không kiểm tra được trạng thái hồ sơ.'}</p>
             <button type="button" onClick={() => void applicationQuery.refetch()} className="mt-2 font-semibold underline">Thử lại</button>
           </div>
+        ) : shipperRestriction ? (
+          <ShipperSuspendedCard application={application} restriction={shipperRestriction} />
         ) : application?.hasApplication && !canSubmit ? (
           <ApplicationStatus application={application} status={status} />
         ) : (
@@ -224,6 +232,82 @@ function ApplicationStatus({
         {application.reviewedAt && <div><dt className="text-xs opacity-70">Ngày duyệt</dt><dd className="mt-1 font-medium">{formatDate(application.reviewedAt)}</dd></div>}
       </dl>
       <Link to="/account" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold underline"><ArrowLeft size={15} />Về tài khoản</Link>
+    </section>
+  );
+}
+
+function ShipperSuspendedCard({
+  application,
+  restriction,
+}: {
+  application: ShipperApplicationStatus | undefined;
+  restriction: UserRoleRestriction;
+}) {
+  const isAppealPending = restriction.appealStatus === 'Pending';
+  const isAppealRejected = restriction.appealStatus === 'Rejected';
+
+  return (
+    <section className="rounded-2xl border border-red-200 bg-red-50/90 p-5 text-red-950 sm:p-7">
+      <div className="flex items-start gap-3">
+        <ShieldAlert size={22} className="mt-0.5 shrink-0 text-red-600" />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-bold text-red-900">Quyền shipper đang bị thu hồi</h2>
+          <p className="mt-1 text-sm text-red-800">
+            Tài khoản shipper của bạn đang bị tạm khóa và không thể đăng ký hồ sơ mới. Vui lòng gửi khiếu nại để admin xem xét khôi phục quyền giao hàng.
+          </p>
+        </div>
+      </div>
+
+      <dl className="mt-5 grid gap-4 border-t border-red-200/80 pt-4 text-sm sm:grid-cols-2">
+        {application?.vehiclePlate && (
+          <div>
+            <dt className="text-xs text-red-700/80">Phương tiện</dt>
+            <dd className="mt-1 font-semibold">{application.vehicleType} · {application.vehiclePlate}</dd>
+          </div>
+        )}
+        <div>
+          <dt className="text-xs text-red-700/80">Thời điểm thu hồi</dt>
+          <dd className="mt-1 font-medium">{formatDate(restriction.restrictedAt)}</dd>
+        </div>
+        <div className="sm:col-span-2">
+          <dt className="text-xs text-red-700/80">Lý do thu hồi từ Admin</dt>
+          <dd className="mt-1 font-medium">{restriction.reason}</dd>
+        </div>
+      </dl>
+
+      {isAppealPending && (
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p className="font-semibold">Đơn khiếu nại của bạn đang chờ Admin xét duyệt</p>
+          {restriction.appealReason && (
+            <p className="mt-1 text-xs text-amber-800">Nội dung đã gửi: {restriction.appealReason}</p>
+          )}
+        </div>
+      )}
+
+      {isAppealRejected && (
+        <div className="mt-4 rounded-xl border border-red-200 bg-white/80 px-4 py-3 text-sm text-red-900">
+          <p className="font-semibold">Khiếu nại gần nhất đã bị từ chối</p>
+          {restriction.appealResponse && (
+            <p className="mt-1 text-xs text-red-800">Phản hồi từ Admin: {restriction.appealResponse}</p>
+          )}
+        </div>
+      )}
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <Link
+          to="/account?tab=appeals"
+          className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
+        >
+          {isAppealPending ? 'Xem trạng thái khiếu nại' : 'Đi tới Khiếu nại quyền'}
+        </Link>
+        <Link
+          to="/account"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-red-800 underline"
+        >
+          <ArrowLeft size={15} />
+          Về tài khoản
+        </Link>
+      </div>
     </section>
   );
 }

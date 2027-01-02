@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, Clock3, Store, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock3, ShieldAlert, Store, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AddressMapPicker } from '@/components/account/AddressMapPicker';
 import { Footer } from '@/components/layout/Footer';
 import { HeaderNav } from '@/components/layout/header/HeaderNav';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
-import { accountService } from '@/services/account.service';
+import { accountService, type UserRoleRestriction } from '@/services/account.service';
 import { restaurantService, type RestaurantApplication, type RestaurantRegistrationRequest } from '@/services/restaurant.service';
 import { appToast } from '@/utils/toast';
 
@@ -25,8 +25,14 @@ export default function RestaurantApplyPage() {
   const queryClient = useQueryClient();
   const accountQuery = useQuery({ queryKey: ['my-account'], queryFn: accountService.getMe });
   const applicationQuery = useQuery({ queryKey: ['my-restaurant-application'], queryFn: restaurantService.getMyApplication });
+  const restrictionsQuery = useQuery({
+    queryKey: ['my-role-restrictions'],
+    queryFn: accountService.getMyRoleRestrictions,
+  });
   const application = applicationQuery.data?.data?.application ?? null;
   const applicationState = application ? statusKind(application.applicationStatus) : null;
+  const restaurantRestriction =
+    (restrictionsQuery.data ?? []).find((item) => item.roleName.toLowerCase() === 'restaurantowner') ?? null;
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState('');
@@ -104,13 +110,15 @@ export default function RestaurantApplyPage() {
           </div>
         </div>
 
-        {applicationQuery.isLoading ? (
+        {applicationQuery.isLoading || restrictionsQuery.isLoading ? (
           <div className="border-y border-slate-200 py-12 text-center text-sm text-slate-500">Đang kiểm tra hồ sơ...</div>
         ) : applicationQuery.isError || !applicationQuery.data?.isSuccess ? (
           <div role="alert" className="border-y border-red-200 py-5 text-sm text-red-700">
             <p>{applicationQuery.data?.message ?? 'Không kiểm tra được trạng thái hồ sơ.'}</p>
             <button type="button" onClick={() => void applicationQuery.refetch()} className="mt-2 font-semibold underline">Thử lại</button>
           </div>
+        ) : restaurantRestriction ? (
+          <RoleSuspendedCard application={application} restriction={restaurantRestriction} />
         ) : hasPendingOrApproved ? (
           <ApplicationStatus application={application} state={applicationState} />
         ) : (
@@ -199,6 +207,86 @@ function ApplicationStatus({
         <div><dt className="text-xs opacity-70">Giờ hoạt động</dt><dd className="mt-1 font-medium">{displayTime(application.openTime)} - {displayTime(application.closeTime)}</dd></div>
       </dl>
       {rejected && <Link to="/restaurant/apply" className="mt-5 inline-flex text-sm font-semibold underline">Cập nhật và gửi lại hồ sơ</Link>}
+    </section>
+  );
+}
+
+function RoleSuspendedCard({
+  application,
+  restriction,
+}: {
+  application: RestaurantApplication | null;
+  restriction: UserRoleRestriction;
+}) {
+  const isAppealPending = restriction.appealStatus === 'Pending';
+  const isAppealRejected = restriction.appealStatus === 'Rejected';
+  const restrictedDate = new Intl.DateTimeFormat('vi-VN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(restriction.restrictedAt));
+
+  return (
+    <section className="rounded-2xl border border-red-200 bg-red-50/90 p-5 text-red-950 sm:p-7">
+      <div className="flex items-start gap-3">
+        <ShieldAlert size={22} className="mt-0.5 shrink-0 text-red-600" />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-bold text-red-900">Quyền chủ nhà hàng đang bị thu hồi</h2>
+          <p className="mt-1 text-sm text-red-800">
+            Quán của bạn tạm ngưng hoạt động và bạn không thể đăng ký hồ sơ mới. Hãy gửi khiếu nại để admin xem xét khôi phục quyền cho quán hiện có (dữ liệu thực đơn và đơn hàng cũ vẫn được giữ nguyên).
+          </p>
+        </div>
+      </div>
+
+      <dl className="mt-5 grid gap-4 border-t border-red-200/80 pt-4 text-sm sm:grid-cols-2">
+        {application && (
+          <div>
+            <dt className="text-xs text-red-700/80">Nhà hàng</dt>
+            <dd className="mt-1 font-semibold">{application.name}</dd>
+          </div>
+        )}
+        <div>
+          <dt className="text-xs text-red-700/80">Thời điểm thu hồi</dt>
+          <dd className="mt-1 font-medium">{restrictedDate}</dd>
+        </div>
+        <div className="sm:col-span-2">
+          <dt className="text-xs text-red-700/80">Lý do thu hồi từ Admin</dt>
+          <dd className="mt-1 font-medium">{restriction.reason}</dd>
+        </div>
+      </dl>
+
+      {isAppealPending && (
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p className="font-semibold">Đơn khiếu nại của bạn đang chờ Admin xét duyệt</p>
+          {restriction.appealReason && (
+            <p className="mt-1 text-xs text-amber-800">Nội dung đã gửi: {restriction.appealReason}</p>
+          )}
+        </div>
+      )}
+
+      {isAppealRejected && (
+        <div className="mt-4 rounded-xl border border-red-200 bg-white/80 px-4 py-3 text-sm text-red-900">
+          <p className="font-semibold">Khiếu nại gần nhất đã bị từ chối</p>
+          {restriction.appealResponse && (
+            <p className="mt-1 text-xs text-red-800">Phản hồi từ Admin: {restriction.appealResponse}</p>
+          )}
+        </div>
+      )}
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <Link
+          to="/account?tab=appeals"
+          className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
+        >
+          {isAppealPending ? 'Xem trạng thái khiếu nại' : 'Đi tới Khiếu nại quyền'}
+        </Link>
+        <Link
+          to="/account"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-red-800 underline"
+        >
+          <ArrowLeft size={15} />
+          Về tài khoản
+        </Link>
+      </div>
     </section>
   );
 }
